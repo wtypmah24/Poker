@@ -1,8 +1,14 @@
-# Multi-stage build using only relative paths inside the container.
-# Stage 1: Build pure-Java engine, bots, React frontend (via frontend-maven-plugin), and Spring Boot fat JAR.
-FROM maven:3.9.9-eclipse-temurin-21 AS builder
+# Stage 1: Build
+FROM debian:trixie-slim AS builder
 
 WORKDIR /workspace
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       maven \
+       openjdk-21-jdk \
+       ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 # Copy Maven descriptors first to maximize Docker layer caching
 COPY pom.xml ./
@@ -18,15 +24,22 @@ COPY poker-frontend/package.json poker-frontend/index.html poker-frontend/tsconf
 COPY poker-frontend/src poker-frontend/src
 COPY poker-backend/src poker-backend/src
 
-# Build all modules (including frontend via frontend-maven-plugin) and run automated tests
+# Build all modules (добавьте -DskipTests, если сборка на Raspberry Pi идет долго)
 RUN mvn -B clean package
 
-# Stage 2: Minimal Java 21 runtime image exposing only ONE port
-FROM eclipse-temurin:21-jre-alpine AS runtime
+# Stage 2: Runtime
+FROM debian:trixie-slim AS runtime
 
 WORKDIR /app
 
-RUN addgroup -S poker && adduser -S poker -G poker
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       openjdk-21-jre-headless \
+       ca-certificates \
+       wget \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN groupadd -r poker && useradd -r -g poker poker
 COPY --from=builder /workspace/poker-backend/target/poker-backend-1.0.0-SNAPSHOT.jar /app/app.jar
 
 USER poker
