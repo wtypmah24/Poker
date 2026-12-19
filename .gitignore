@@ -1,0 +1,8 @@
+target/
+node_modules/
+poker-frontend/node/
+poker-frontend/dist/
+.idea/
+*.iml
+.DS_Store
+*.log

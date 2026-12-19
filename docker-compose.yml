@@ -1,0 +1,11 @@
+services:
+  poker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: texas-holdem-poker
+    ports:
+      - "8085:8080"
+    environment:
+      PORT: "8080"
+    restart: unless-stopped

@@ -1,0 +1,11 @@
+**/target
+**/node_modules
+poker-frontend/node
+poker-frontend/dist
+.git
+.idea
+*.iml
+.DS_Store
+*.log
+README.md
+docs
