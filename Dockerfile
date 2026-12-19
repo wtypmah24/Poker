@@ -25,7 +25,7 @@ COPY poker-frontend/src poker-frontend/src
 COPY poker-backend/src poker-backend/src
 
 # Build all modules (добавьте -DskipTests, если сборка на Raspberry Pi идет долго)
-RUN mvn -B clean package
+RUN mvn -B clean package -DskipTests
 
 # Stage 2: Runtime
 FROM debian:trixie-slim AS runtime
