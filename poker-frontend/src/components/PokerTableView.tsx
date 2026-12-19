@@ -76,6 +76,14 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
     [table.seats, table.viewerPlayerId],
   );
   const isMyTurn = Boolean(table.viewerPlayerId && table.activePlayerId === table.viewerPlayerId && table.phase !== 'HAND_COMPLETE');
+  const isBetweenHands = table.phase === 'WAITING' || table.phase === 'HAND_COMPLETE';
+  const eligibleCount = useMemo(
+    () => table.seats.filter((s) => s.stack > 0 && !s.sitOutNextHand && s.status !== 'ELIMINATED').length,
+    [table.seats],
+  );
+  const hasOpenSeat = table.seats.length < table.maxSeats;
+  const canJoinNow = !table.isSeated && table.mode === 'CASH' && hasOpenSeat && isBetweenHands;
+  const canDealHand = isBetweenHands && eligibleCount >= 2;
   const legal = table.legalActions;
 
   const sliderMin = legal.canBet ? legal.minBet : legal.canRaise ? legal.minRaise : 0;
@@ -157,15 +165,21 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
               )}
               <span>•</span>
               <span>{table.spectatorCount} watching</span>
+              {!table.isSeated && <span className="pill spectator-pill">Spectator</span>}
             </div>
           </div>
           <div className="table-topbar-actions">
-            {!table.isSeated && table.mode === 'CASH' && table.seats.length < table.maxSeats && (
-              <button className="btn btn-primary btn-sm" onClick={() => onJoinSeat()}>
-                Take Seat
+            {!table.isSeated && table.mode === 'CASH' && hasOpenSeat && (
+              <button
+                className="btn btn-primary btn-sm"
+                disabled={!isBetweenHands}
+                title={isBetweenHands ? 'Take an open seat and play' : 'You can only join between hands'}
+                onClick={() => onJoinSeat()}
+              >
+                {isBetweenHands ? 'Take Seat' : 'Join Between Hands'}
               </button>
             )}
-            {table.phase === 'WAITING' && table.seats.length >= 2 && (
+            {canDealHand && (
               <button className="btn btn-secondary btn-sm" onClick={onStartHand}>
                 Deal Hand
               </button>
@@ -241,10 +255,11 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                       key={`empty-${seatIdx}`}
                       className="seat-empty"
                       style={pos}
-                      disabled={table.isSeated || table.mode !== 'CASH'}
+                      disabled={!canJoinNow}
+                      title={!table.isSeated && table.mode === 'CASH' && !isBetweenHands ? 'You can only join between hands' : undefined}
                       onClick={() => onJoinSeat(seatIdx)}
                     >
-                      <span>{!table.isSeated && table.mode === 'CASH' ? '+ Sit' : `Seat ${seatIdx + 1}`}</span>
+                      <span>{canJoinNow ? '+ Sit' : !table.isSeated && table.mode === 'CASH' ? 'Wait' : `Seat ${seatIdx + 1}`}</span>
                     </button>
                   );
                 }
@@ -331,6 +346,14 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
 
         {/* Sticky Betting Action Dock (authoritatively driven by server legalActions) */}
         <div className="action-dock">
+          {table.isSeated && table.myCurrentHand && (
+            <div className="hand-strength-row">
+              <div className="hand-strength-badge" role="status" aria-live="polite">
+                <span className="hand-strength-label">Current Hand</span>
+                <strong className="hand-strength-name">{table.myCurrentHand.description}</strong>
+              </div>
+            </div>
+          )}
           {isMyTurn ? (
             <>
               <div className="dock-buttons">
@@ -411,12 +434,18 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
               ) : (
                 <span>
                   {table.phase === 'HAND_COMPLETE'
-                    ? 'Settling pot — next hand dealing shortly...'
+                    ? !table.isSeated && table.mode === 'CASH' && hasOpenSeat
+                      ? 'Hand complete — take an open seat now or click Deal Hand.'
+                      : 'Settling pot — next hand dealing shortly...'
                     : table.phase === 'WAITING'
-                      ? 'Seat at least 2 players to start the game.'
-                      : table.activePlayerId
-                        ? `Waiting for ${seatByIndex.get(table.activeSeat)?.displayName ?? 'player'}...`
-                        : 'Dealing...'}
+                      ? table.seats.length >= 2
+                        ? 'Ready to play — click Deal Hand to start.'
+                        : 'Seat at least 2 players to start the game.'
+                      : !table.isSeated && table.mode === 'CASH' && hasOpenSeat
+                        ? `Spectating — ${seatByIndex.get(table.activeSeat)?.displayName ?? 'player'} to act (join between hands).`
+                        : table.activePlayerId
+                          ? `Waiting for ${seatByIndex.get(table.activeSeat)?.displayName ?? 'player'}...`
+                          : 'Dealing...'}
                 </span>
               )}
             </div>

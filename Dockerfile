@@ -20,7 +20,7 @@ COPY poker-backend/pom.xml poker-backend/pom.xml
 # Copy source code for all modules
 COPY poker-engine/src poker-engine/src
 COPY poker-bots/src poker-bots/src
-COPY poker-frontend/package.json poker-frontend/index.html poker-frontend/tsconfig.json poker-frontend/vite.config.ts poker-frontend/
+COPY poker-frontend/package.json poker-frontend/package-lock.json poker-frontend/index.html poker-frontend/tsconfig.json poker-frontend/vite.config.ts poker-frontend/
 COPY poker-frontend/src poker-frontend/src
 COPY poker-backend/src poker-backend/src
 

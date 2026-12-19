@@ -145,6 +145,13 @@ export interface ActionLogEntry {
   message: string;
 }
 
+export interface CurrentHandDto {
+  category: string;
+  displayName: string;
+  description: string;
+  bestCards: string[];
+}
+
 export interface TableViewDto {
   tableId: string;
   name: string;
@@ -171,6 +178,7 @@ export interface TableViewDto {
   pots: PotDto[];
   communityCards: string[];
   myHoleCards: string[];
+  myCurrentHand?: CurrentHandDto | null;
   seats: SeatDto[];
   legalActions: LegalActions;
   showdownHands: ShowdownDto[];

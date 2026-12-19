@@ -336,18 +336,22 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </div>
           <div className="arena-cta">
             <h3>Live Bot-vs-Bot Showcase</h3>
-            <p>Watch built-in bots battle in real time with hidden information strictly enforced by the engine.</p>
-            {cashTables.find((t) => t.botCount >= 2) && (
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  const demo = cashTables.find((t) => t.name.includes('Arena')) ?? cashTables.find((t) => t.botCount >= 2);
-                  if (demo) onWatchTable(demo.tableId);
-                }}
-              >
-                Spectate Live Bots →
-              </button>
-            )}
+            <p>Watch built-in bots battle in real time with hidden information strictly enforced. Spectate any table, click Deal Hand when 2+ players are seated, or take an open seat between hands.</p>
+            {(() => {
+              const demo =
+                cashTables.find((t) => t.name.includes('Arena')) ??
+                cashTables.find((t) => t.botCount >= 2) ??
+                cashTables[0];
+              return (
+                <button
+                  className="btn btn-primary"
+                  disabled={!demo}
+                  onClick={() => demo && onWatchTable(demo.tableId)}
+                >
+                  Spectate Live Bots →
+                </button>
+              );
+            })()}
           </div>
         </section>
       )}

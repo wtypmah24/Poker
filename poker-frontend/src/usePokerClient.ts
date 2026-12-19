@@ -80,8 +80,9 @@ export function usePokerClient() {
     if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
       return;
     }
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/poker/ws`;
+    const wsUrl = new URL('poker/ws', document.baseURI);
+    wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = wsUrl.toString();
 
     setStatus(retryCountRef.current > 0 ? 'reconnecting' : 'connecting');
     const ws = new WebSocket(url);

@@ -869,6 +869,7 @@ public final class TableEngine {
 
         List<SeatView> seatViews = new ArrayList<>(seats.length);
         List<Card> myCards = List.of();
+        HandEvaluator.CurrentHand myCurrentHand = null;
         LegalActions legal = LegalActions.none();
 
         for (int i = 0; i < seats.length; i++) {
@@ -881,6 +882,9 @@ public final class TableEngine {
             List<Card> visibleCards = showCards ? new ArrayList<>(seat.holeCards) : List.of();
             if (isViewer) {
                 myCards = visibleCards;
+                if (phase != GamePhase.WAITING && seat.status.isInHand() && !seat.holeCards.isEmpty()) {
+                    myCurrentHand = HandEvaluator.evaluateCurrentHand(seat.holeCards, communityCards);
+                }
                 if (phase.isBettingPhase() && activeSeat == i && seat.status == PlayerStatus.ACTIVE) {
                     legal = computeLegalActions(seat);
                 }
@@ -925,6 +929,7 @@ public final class TableEngine {
                 pots,
                 new ArrayList<>(communityCards),
                 myCards,
+                myCurrentHand,
                 seatViews,
                 legal,
                 new ArrayList<>(showdownHands),

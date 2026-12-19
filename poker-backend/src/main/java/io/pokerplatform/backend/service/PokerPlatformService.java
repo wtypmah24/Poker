@@ -219,7 +219,7 @@ public class PokerPlatformService {
         Integer seat = (p != null && p.hasNonNull("seatIndex")) ? p.get("seatIndex").asInt() : null;
         Long buyIn = (p != null && p.hasNonNull("buyIn")) ? p.get("buyIn").asLong() : null;
         if (!room.isSeated(player.playerId())) {
-            room.seatPlayer(player.playerId(), player.displayName(), seat, buyIn);
+            room.seatPlayerBetweenHands(player.playerId(), player.displayName(), seat, buyIn);
         }
         player.setActiveTableId(room.tableId());
         room.sendStateTo(player.playerId());

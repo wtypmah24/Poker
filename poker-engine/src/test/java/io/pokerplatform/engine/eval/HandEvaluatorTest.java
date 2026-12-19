@@ -107,4 +107,33 @@ class HandEvaluatorTest {
         HandRank lowerKicker = HandEvaluator.evaluate(cards("As", "Ad", "Kc", "Kd", "Js", "Jh", "2c"));
         assertTrue(twoPair.beats(lowerKicker));
     }
+
+    @Test
+    void evaluatesCurrentHandFromPreflopThroughRiver() {
+        assertNull(HandEvaluator.evaluateCurrentHand(List.of(), cards("As", "Kd", "9c")));
+
+        var pocketPair = HandEvaluator.evaluateCurrentHand(cards("Ah", "Ad"), List.of());
+        assertNotNull(pocketPair);
+        assertEquals(HandCategory.ONE_PAIR, pocketPair.category());
+        assertEquals("Pair of Aces", pocketPair.description());
+
+        var highCard = HandEvaluator.evaluateCurrentHand(cards("Kh", "9d"), List.of());
+        assertNotNull(highCard);
+        assertEquals(HandCategory.HIGH_CARD, highCard.category());
+        assertEquals("King High", highCard.description());
+
+        var flopTrips = HandEvaluator.evaluateCurrentHand(cards("Ah", "Ad"), cards("As", "7c", "2d"));
+        assertNotNull(flopTrips);
+        assertEquals(HandCategory.THREE_OF_A_KIND, flopTrips.category());
+        assertEquals("Three of a Kind, Aces", flopTrips.description());
+
+        var turnFullHouse = HandEvaluator.evaluateCurrentHand(cards("Ah", "Ad"), cards("As", "7c", "2d", "7h"));
+        assertNotNull(turnFullHouse);
+        assertEquals(HandCategory.FULL_HOUSE, turnFullHouse.category());
+        assertEquals("Full House, Aces full of Sevens", turnFullHouse.description());
+
+        var riverQuads = HandEvaluator.evaluateCurrentHand(cards("Ah", "Ad"), cards("As", "7c", "2d", "7h", "Ac"));
+        assertNotNull(riverQuads);
+        assertEquals(HandCategory.FOUR_OF_A_KIND, riverQuads.category());
+    }
 }

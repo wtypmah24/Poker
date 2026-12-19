@@ -78,4 +78,51 @@ class BackendCoordinationTest {
             scheduler.shutdownNow();
         }
     }
+
+    @Test
+    void spectatorsDoNotOccupySeatsAndJoiningIsOnlyAllowedBetweenHands() {
+        ObjectMapper mapper = new ObjectMapper();
+        PlayerSessionManager sessions = new PlayerSessionManager(mapper);
+        InMemoryHandHistoryStore history = new InMemoryHandHistoryStore();
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+
+        try {
+            TableConfig cfg = TableConfig.cashGame("t-2", 6, 10, 20, 1000);
+            TableRoom room = new TableRoom(
+                    "Arena Test", "CASH", null, cfg, false,
+                    sessions, history, scheduler, r -> {}, null, null,
+                    () -> TableRoom.TournamentClockInfo.NONE
+            );
+            room.seatPlayerBetweenHands("alice", "Alice", 0, 1000L);
+            room.seatPlayerBetweenHands("bob", "Bob", 1, 1000L);
+
+            room.addSpectator("spec-1");
+            assertEquals(2, room.occupiedCount());
+            assertFalse(room.isSeated("spec-1"));
+
+            room.startHandManual();
+            assertTrue(room.isHandInProgress());
+
+            // Joining mid-hand must be rejected
+            var ex = assertThrows(io.pokerplatform.engine.game.GameException.class,
+                    () -> room.seatPlayerBetweenHands("spec-1", "Spectator", 2, 1000L));
+            assertEquals("JOIN_ONLY_BETWEEN_HANDS", ex.code());
+            assertEquals(2, room.occupiedCount());
+
+            // Finish hand by folding
+            String active = room.snapshot().seats().stream()
+                    .filter(s -> s.seatIndex() == room.snapshot().activeSeat())
+                    .findFirst().orElseThrow().playerId();
+            room.applyPlayerAction(active, io.pokerplatform.engine.game.ActionType.FOLD, 0);
+            assertFalse(room.isHandInProgress());
+
+            // Between hands, spectator can now take an open seat
+            int seat = room.seatPlayerBetweenHands("spec-1", "Spectator", 2, 1000L);
+            assertEquals(2, seat);
+            assertTrue(room.isSeated("spec-1"));
+            assertEquals(3, room.occupiedCount());
+        } finally {
+            scheduler.shutdownNow();
+        }
+    }
 }

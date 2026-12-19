@@ -1165,6 +1165,41 @@ code {
   font-size: 0.9rem;
 }
 
+.spectator-pill {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+
+.hand-strength-row {
+  display: flex;
+  justify-content: center;
+}
+
+.hand-strength-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(234, 185, 73, 0.12);
+  border: 1px solid rgba(234, 185, 73, 0.42);
+  font-size: 0.82rem;
+}
+
+.hand-strength-label {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.hand-strength-name {
+  color: var(--gold);
+  font-weight: 700;
+}
+
 /* Side Drawer */
 .side-drawer {
   background: var(--bg-elev);

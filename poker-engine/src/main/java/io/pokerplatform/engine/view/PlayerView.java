@@ -1,6 +1,7 @@
 package io.pokerplatform.engine.view;
 
 import io.pokerplatform.engine.card.Card;
+import io.pokerplatform.engine.eval.HandEvaluator;
 import io.pokerplatform.engine.game.GamePhase;
 import io.pokerplatform.engine.game.LegalActions;
 import io.pokerplatform.engine.game.Pot;
@@ -29,6 +30,7 @@ public record PlayerView(
         List<Pot> pots,
         List<Card> communityCards,
         List<Card> myHoleCards,
+        HandEvaluator.CurrentHand myCurrentHand,
         List<SeatView> seats,
         LegalActions legalActions,
         List<ShowdownHand> showdownHands,

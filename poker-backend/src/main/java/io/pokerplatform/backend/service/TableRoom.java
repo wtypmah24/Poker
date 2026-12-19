@@ -10,6 +10,7 @@ import io.pokerplatform.bots.PokerBot;
 import io.pokerplatform.engine.card.Card;
 import io.pokerplatform.engine.event.GameEvent;
 import io.pokerplatform.engine.game.ActionType;
+import io.pokerplatform.engine.game.GameException;
 import io.pokerplatform.engine.game.GamePhase;
 import io.pokerplatform.engine.game.LegalActions;
 import io.pokerplatform.engine.game.PlayerAction;
@@ -111,22 +112,39 @@ public final class TableRoom {
 
     public int seatPlayer(String playerId, String displayName, Integer preferredSeat, Long buyIn) {
         synchronized (lock) {
-            long stack = (buyIn != null && buyIn > 0) ? buyIn : engine.config().startingStack();
-            int seatIdx;
-            if (preferredSeat != null) {
-                engine.seatPlayer(preferredSeat, playerId, displayName, stack, false);
-                seatIdx = preferredSeat;
-            } else {
-                seatIdx = engine.seatPlayerAuto(playerId, displayName, stack, false);
-            }
-            displayNames.put(playerId, displayName);
-            spectators.remove(playerId);
-            drainAndProcessEvents();
-            scheduleNextStepIfNeeded();
-            broadcastState();
-            notifyChanged();
-            return seatIdx;
+            return seatPlayerLocked(playerId, displayName, preferredSeat, buyIn);
         }
+    }
+
+    /**
+     * Atomically seats a player only when no hand is currently in progress.
+     * Used for interactive lobby/spectator joins so players cannot jump in mid-hand.
+     */
+    public int seatPlayerBetweenHands(String playerId, String displayName, Integer preferredSeat, Long buyIn) {
+        synchronized (lock) {
+            if (engine.phase().isHandInProgress()) {
+                throw new GameException("JOIN_ONLY_BETWEEN_HANDS", "You can only take a seat between hands");
+            }
+            return seatPlayerLocked(playerId, displayName, preferredSeat, buyIn);
+        }
+    }
+
+    private int seatPlayerLocked(String playerId, String displayName, Integer preferredSeat, Long buyIn) {
+        long stack = (buyIn != null && buyIn > 0) ? buyIn : engine.config().startingStack();
+        int seatIdx;
+        if (preferredSeat != null) {
+            engine.seatPlayer(preferredSeat, playerId, displayName, stack, false);
+            seatIdx = preferredSeat;
+        } else {
+            seatIdx = engine.seatPlayerAuto(playerId, displayName, stack, false);
+        }
+        displayNames.put(playerId, displayName);
+        spectators.remove(playerId);
+        drainAndProcessEvents();
+        scheduleNextStepIfNeeded();
+        broadcastState();
+        notifyChanged();
+        return seatIdx;
     }
 
     public PokerBot addBot(String botType, Integer preferredSeat, Long buyIn) {
@@ -415,7 +433,8 @@ public final class TableRoom {
         if (!phase.isHandInProgress()) {
             if (autoStart && engine.canStartHand()) {
                 boolean hasHuman = engine.getSnapshot().seats().stream().anyMatch(s -> !s.isBot());
-                long delayMs = hasHuman ? 2800 : 1400;
+                boolean hasAudience = hasHuman || !spectators.isEmpty();
+                long delayMs = hasAudience ? 3200 : 1400;
                 long token = ++lastScheduledTurnToken;
                 scheduledTask = scheduler.schedule(() -> runAutoStart(token), delayMs, TimeUnit.MILLISECONDS);
             }

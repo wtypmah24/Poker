@@ -56,6 +56,7 @@ class TableEngineTest {
 
         PlayerView aliceView = engine.getPlayerView("p1");
         assertEquals(2, aliceView.myHoleCards().size());
+        assertNotNull(aliceView.myCurrentHand());
         for (SeatView seat : aliceView.seats()) {
             if (seat.playerId().equals("p1")) {
                 assertEquals(2, seat.holeCards().size());
@@ -67,6 +68,7 @@ class TableEngineTest {
 
         PlayerView spectatorView = engine.getPlayerView(null);
         assertTrue(spectatorView.myHoleCards().isEmpty());
+        assertNull(spectatorView.myCurrentHand());
         for (SeatView seat : spectatorView.seats()) {
             assertTrue(seat.holeCards().isEmpty(), "Cards leaked to spectator!");
         }

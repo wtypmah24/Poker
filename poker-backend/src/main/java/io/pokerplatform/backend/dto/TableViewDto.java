@@ -1,6 +1,7 @@
 package io.pokerplatform.backend.dto;
 
 import io.pokerplatform.engine.card.Card;
+import io.pokerplatform.engine.eval.HandEvaluator;
 import io.pokerplatform.engine.game.LegalActions;
 import io.pokerplatform.engine.game.Pot;
 import io.pokerplatform.engine.view.PlayerView;
@@ -39,6 +40,7 @@ public record TableViewDto(
         List<PotDto> pots,
         List<String> communityCards,
         List<String> myHoleCards,
+        CurrentHandDto myCurrentHand,
         List<SeatDto> seats,
         LegalActions legalActions,
         List<ShowdownDto> showdownHands,
@@ -49,6 +51,14 @@ public record TableViewDto(
         long tournamentNextLevelSeconds,
         String tournamentStatus
 ) {
+    public record CurrentHandDto(
+            String category,
+            String displayName,
+            String description,
+            List<String> bestCards
+    ) {
+    }
+
     public record PotDto(long amount, List<String> eligiblePlayerIds) {
     }
 
@@ -108,6 +118,7 @@ public record TableViewDto(
 
         List<String> board = view.communityCards().stream().map(Card::code).toList();
         List<String> myCards = view.myHoleCards().stream().map(Card::code).toList();
+        CurrentHandDto myCurrentHand = toCurrentHandDto(view.myCurrentHand());
 
         List<SeatDto> seats = view.seats().stream()
                 .map(s -> toSeatDto(s, onlinePlayerIds))
@@ -143,6 +154,7 @@ public record TableViewDto(
                 pots,
                 board,
                 myCards,
+                myCurrentHand,
                 seats,
                 view.legalActions(),
                 showdown,
@@ -152,6 +164,18 @@ public record TableViewDto(
                 tournamentLevel,
                 tournamentNextLevelSeconds,
                 tournamentStatus
+        );
+    }
+
+    private static CurrentHandDto toCurrentHandDto(HandEvaluator.CurrentHand hand) {
+        if (hand == null) {
+            return null;
+        }
+        return new CurrentHandDto(
+                hand.category().name(),
+                hand.displayName(),
+                hand.description(),
+                hand.bestCards().stream().map(Card::code).toList()
         );
     }
 

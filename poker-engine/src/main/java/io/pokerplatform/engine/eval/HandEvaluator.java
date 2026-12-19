@@ -268,6 +268,115 @@ public final class HandEvaluator {
     }
 
     /**
+     * Lightweight summary of a player's current made hand using 2 to 7 available cards.
+     * For 5 to 7 cards this delegates directly to {@link #evaluate(List)}.
+     */
+    public record CurrentHand(
+            HandCategory category,
+            String displayName,
+            String description,
+            List<Card> bestCards
+    ) {
+        public CurrentHand {
+            bestCards = List.copyOf(bestCards);
+        }
+    }
+
+    /**
+     * Evaluates a player's current made hand from their hole cards and currently dealt community cards.
+     * Returns {@code null} when fewer than 2 cards are available.
+     */
+    public static CurrentHand evaluateCurrentHand(List<Card> holeCards, List<Card> communityCards) {
+        int holeCount = holeCards == null ? 0 : holeCards.size();
+        int boardCount = communityCards == null ? 0 : communityCards.size();
+        int total = holeCount + boardCount;
+        if (holeCount == 0 || total < 2) {
+            return null;
+        }
+
+        List<Card> combined = new ArrayList<>(total);
+        combined.addAll(holeCards);
+        if (boardCount > 0) {
+            combined.addAll(communityCards);
+        }
+        if (combined.size() >= 5 && combined.size() <= 7) {
+            HandRank rank = evaluate(combined);
+            return new CurrentHand(rank.category(), rank.category().displayName(), rank.description(), rank.bestFive());
+        }
+        if (combined.size() > 7) {
+            throw new IllegalArgumentException("Hand evaluation supports at most 7 cards, got: " + combined.size());
+        }
+
+        // Pre-flop (2 cards) or partial board (3-4 cards): evaluate rank multiplicities using the same rules
+        int[] rankCounts = new int[15];
+        long seenCardsMask = 0L;
+        Card[] arr = combined.toArray(new Card[0]);
+        for (Card c : arr) {
+            if (c == null) {
+                throw new IllegalArgumentException("Card must not be null");
+            }
+            long cardBit = 1L << c.id();
+            if ((seenCardsMask & cardBit) != 0L) {
+                throw new IllegalArgumentException("Duplicate card detected: " + c.code());
+            }
+            seenCardsMask |= cardBit;
+            rankCounts[c.rank().value()]++;
+        }
+
+        int quadRank = 0;
+        int tripRank = 0;
+        int pair1 = 0;
+        int pair2 = 0;
+        for (int r = 14; r >= 2; r--) {
+            int cnt = rankCounts[r];
+            if (cnt == 4) {
+                quadRank = r;
+            } else if (cnt == 3) {
+                tripRank = r;
+            } else if (cnt == 2) {
+                if (pair1 == 0) {
+                    pair1 = r;
+                } else {
+                    pair2 = r;
+                }
+            }
+        }
+
+        List<Card> best = new ArrayList<>(combined.size());
+        if (quadRank > 0) {
+            Rank qr = Rank.fromValue(quadRank);
+            addCardsOfRank(arr, arr.length, quadRank, 4, best);
+            return new CurrentHand(HandCategory.FOUR_OF_A_KIND, HandCategory.FOUR_OF_A_KIND.displayName(),
+                    "Four of a Kind, " + qr.pluralName(), best);
+        }
+        if (tripRank > 0) {
+            Rank tr = Rank.fromValue(tripRank);
+            addCardsOfRank(arr, arr.length, tripRank, 3, best);
+            return new CurrentHand(HandCategory.THREE_OF_A_KIND, HandCategory.THREE_OF_A_KIND.displayName(),
+                    "Three of a Kind, " + tr.pluralName(), best);
+        }
+        if (pair1 > 0 && pair2 > 0) {
+            Rank p1 = Rank.fromValue(pair1);
+            Rank p2 = Rank.fromValue(pair2);
+            addCardsOfRank(arr, arr.length, pair1, 2, best);
+            addCardsOfRank(arr, arr.length, pair2, 2, best);
+            return new CurrentHand(HandCategory.TWO_PAIR, HandCategory.TWO_PAIR.displayName(),
+                    "Two Pair, " + p1.pluralName() + " and " + p2.pluralName(), best);
+        }
+        if (pair1 > 0) {
+            Rank p = Rank.fromValue(pair1);
+            addCardsOfRank(arr, arr.length, pair1, 2, best);
+            return new CurrentHand(HandCategory.ONE_PAIR, HandCategory.ONE_PAIR.displayName(),
+                    "Pair of " + p.pluralName(), best);
+        }
+        int highRank = highestSingleExcluding(rankCounts, 0, 0);
+        Rank hr = Rank.fromValue(highRank);
+        addCardsOfRank(arr, arr.length, highRank, 1, best);
+        return new CurrentHand(HandCategory.HIGH_CARD, HandCategory.HIGH_CARD.displayName(),
+                hr.singularName() + " High", best);
+    }
+
+    /**
      * Returns a lightweight integer score for fast comparisons in simulations without constructing card lists.
      */
     public static int evaluateScore(Card[] cards, int count) {
