@@ -18,6 +18,7 @@
         <module>poker-frontend</module>
         <module>poker-backend</module>
         <module>poker-arena-web</module>
+        <module>poker-nn</module>
     </modules>
 
     <properties>

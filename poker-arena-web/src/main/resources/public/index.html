@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Poker AI Arena — Симулятор и Аналитика</title>
-    <link rel="stylesheet" href="/styles.css" />
+    <title>Poker AI Arena — Simulator &amp; Analytics</title>
+    <link rel="stylesheet" href="/styles.css?v=3" />
 </head>
 <body>
 <header class="topbar">
@@ -12,76 +12,82 @@
         <span class="brand-suit">♠</span>
         <div>
             <h1>Poker AI Arena</h1>
-            <p>Управление ботами, банкроллами и симуляциями Cash / Sit &amp; Go</p>
+            <p>Manage bots, bankrolls, simulations, and neural network training</p>
         </div>
     </div>
+
+    <nav class="top-tabs">
+        <button type="button" class="top-tab active" data-page="arena">Arena &amp; Simulations</button>
+        <button type="button" class="top-tab" data-page="ailab">AI Lab: Neural Net</button>
+    </nav>
+
     <div class="server-pill" id="serverStatus">
-        <span class="dot"></span> Подключение...
+        <span class="dot"></span> Connecting...
     </div>
 </header>
 
-<main class="layout">
-    <!-- ЛЕВАЯ КОЛОНКА: Боты + Настройки арены -->
+<!-- PAGE 1: ARENA -->
+<main id="pageArena" class="layout">
     <aside class="sidebar">
         <section class="card">
             <div class="card-header">
-                <h2>1. Создать бота</h2>
+                <h2>1. Create Bot</h2>
             </div>
             <form id="createBotForm" class="form-grid">
                 <label>
-                    Имя бота
-                    <input type="text" id="botName" placeholder="Например: Shark-99" required />
+                    Bot Name
+                    <input type="text" id="botName" placeholder="e.g. Shark-99" required />
                 </label>
                 <div class="row-2">
                     <label>
-                        Стиль (стратегия)
+                        Style (Strategy)
                         <select id="botType"></select>
                     </label>
                     <label>
-                        Стартовый банкролл
+                        Starting Bankroll
                         <input type="number" id="botBankroll" value="15000" min="0" step="1" required />
                     </label>
                 </div>
 
                 <div id="customBotParams" class="custom-params hidden">
                     <div class="slider-row">
-                        <span>Тайтовость: <strong id="tightVal">0.55</strong></span>
+                        <span>Tightness: <strong id="tightVal">0.55</strong></span>
                         <input type="range" id="botTightness" min="0.1" max="0.9" step="0.05" value="0.55" />
                     </div>
                     <div class="slider-row">
-                        <span>Агрессия: <strong id="aggroVal">0.65</strong></span>
+                        <span>Aggression: <strong id="aggroVal">0.65</strong></span>
                         <input type="range" id="botAggression" min="0.1" max="0.9" step="0.05" value="0.65" />
                     </div>
                     <div class="slider-row">
-                        <span>Частота блефа: <strong id="bluffVal">0.18</strong></span>
+                        <span>Bluff Frequency: <strong id="bluffVal">0.18</strong></span>
                         <input type="range" id="botBluff" min="0.0" max="0.6" step="0.02" value="0.18" />
                     </div>
                 </div>
 
-                <button type="submit" class="btn btn-secondary">+ Добавить бота в пул</button>
+                <button type="submit" class="btn btn-secondary">+ Add Bot to Pool</button>
             </form>
         </section>
 
         <section class="card">
             <div class="card-header">
-                <h2>2. Пул ботов и банкролл</h2>
+                <h2>2. Bot Pool &amp; Bankroll</h2>
                 <div class="header-actions">
-                    <button type="button" class="btn-link" id="selectAllBots">Выбрать всех</button>
-                    <button type="button" class="btn-link" id="deselectAllBots">Сбросить</button>
+                    <button type="button" class="btn-link" id="selectAllBots">Select All</button>
+                    <button type="button" class="btn-link" id="deselectAllBots">Reset</button>
                 </div>
             </div>
-            <p class="hint">Отметьте от 2 до 10 ботов для участия в арене:</p>
+            <p class="hint">Select 2 to 10 bots to participate in the arena:</p>
             <div id="botsList" class="bots-list"></div>
         </section>
 
         <section class="card">
             <div class="card-header">
-                <h2>3. Настройка Арены</h2>
+                <h2>3. Arena Setup</h2>
             </div>
 
             <div class="mode-switch">
                 <button type="button" class="mode-btn active" data-mode="CASH">Cash Game</button>
-                <button type="button" class="mode-btn" data-mode="SNG">Sit &amp; Go Турнир</button>
+                <button type="button" class="mode-btn" data-mode="SNG">Sit &amp; Go Tournament</button>
             </div>
 
             <form id="simForm" class="form-grid" novalidate>
@@ -98,38 +104,38 @@
                     </div>
                     <div class="row-2">
                         <label>
-                            Стек за столом
+                            Table Stack
                             <input type="number" id="cashStack" value="2000" min="50" step="1" />
                         </label>
                         <label>
-                            Кол-во раздач
+                            Hands Count
                             <input type="number" id="cashHands" value="1000" min="10" max="20000" step="1" />
                         </label>
                     </div>
                     <label class="checkbox-row">
                         <input type="checkbox" id="cashAutoRebuy" checked />
-                        <span>Авто-докупка при стеке &lt; 2 BB</span>
+                        <span>Auto-rebuy when stack &lt; 2 BB</span>
                     </label>
                     <label class="checkbox-row">
                         <input type="checkbox" id="cashUseBankroll" />
-                        <span>Сажать с полным банкроллом каждого бота</span>
+                        <span>Seat each bot with its full bankroll</span>
                     </label>
                 </div>
 
                 <div id="sngFields" class="mode-fields hidden">
                     <div class="row-2">
                         <label>
-                            Бай-ин (вход)
+                            Buy-in (Entry)
                             <input type="number" id="sngBuyIn" value="1000" min="10" step="1" />
                         </label>
                         <label>
-                            Стартовые фишки
+                            Starting Chips
                             <input type="number" id="sngStack" value="1500" min="100" step="1" />
                         </label>
                     </div>
                     <div class="row-2">
                         <label>
-                            Скорость блайндов
+                            Blind Speed
                             <select id="sngSpeed">
                                 <option value="REGULAR">Regular</option>
                                 <option value="TURBO" selected>Turbo</option>
@@ -137,36 +143,35 @@
                             </select>
                         </label>
                         <label>
-                            Раздач на уровень
+                            Hands per Level
                             <input type="number" id="sngHandsPerLevel" value="8" min="1" max="100" step="1" />
                         </label>
                     </div>
                     <label>
-                        Кол-во турниров (1 = один стол, &gt;1 = серия SNG)
+                        Tournaments Count (1 = single table, &gt;1 = SNG series)
                         <input type="number" id="sngTourneyCount" value="25" min="1" max="500" step="1" />
                     </label>
                 </div>
 
                 <label>
-                    Random Seed (0 = случайный)
+                    Random Seed (0 = random)
                     <input type="number" id="simSeed" value="0" step="1" />
                 </label>
 
                 <div id="simError" class="alert-error hidden"></div>
 
                 <button type="submit" id="runSimBtn" class="btn btn-primary">
-                    ▶ Запустить симуляцию (<span id="selectedCount">0</span> ботов)
+                    ▶ Run Simulation (<span id="selectedCount">0</span> bots)
                 </button>
             </form>
         </section>
     </aside>
 
-    <!-- ПРАВАЯ ЧАСТЬ: Результаты, таблицы и графики -->
     <section class="content">
         <div id="emptyState" class="card empty-state">
             <div class="empty-icon">♦ ♣ ♥ ♠</div>
-            <h2>Арена готова к запуску</h2>
-            <p>Выберите от 2 до 10 ботов слева, настройте Cash-стол или Sit &amp; Go турнир и нажмите <strong>«Запустить симуляцию»</strong>.</p>
+            <h2>Arena Ready to Launch</h2>
+            <p>Select 2 to 10 bots on the left, configure a Cash table or Sit &amp; Go tournament, and click <strong>"Run Simulation"</strong>.</p>
         </div>
 
         <div id="resultsPanel" class="results-panel hidden">
@@ -174,7 +179,7 @@
 
             <section class="card">
                 <div class="card-header">
-                    <h2>Итоговая таблица результатов</h2>
+                    <h2>Standings &amp; Poker HUD Metrics</h2>
                     <span class="badge" id="simMetaBadge"></span>
                 </div>
                 <div class="table-wrap">
@@ -188,11 +193,10 @@
 
             <section class="card">
                 <div class="card-header">
-                    <h2 id="lineChartTitle">Динамика фишек / профита</h2>
+                    <h2 id="lineChartTitle">Chips / Profit Trajectory</h2>
                     <div id="chartLegend" class="legend"></div>
                 </div>
-                <div class="canvas-box tall">
-                    <canvas id="lineChart"></canvas>
+                <div class="svg-box tall" id="lineChartWrap">
                     <div id="lineTooltip" class="tooltip hidden"></div>
                 </div>
             </section>
@@ -200,26 +204,38 @@
             <div class="charts-2col">
                 <section class="card">
                     <div class="card-header">
-                        <h2>Чистый выигрыш (фишки)</h2>
+                        <h2>Net Chips Won</h2>
                     </div>
-                    <div class="canvas-box">
-                        <canvas id="netBarChart"></canvas>
-                    </div>
+                    <div class="svg-box" id="netBarChartWrap"></div>
                 </section>
 
                 <section class="card">
                     <div class="card-header">
-                        <h2 id="winChartTitle">Процент побед (%)</h2>
+                        <h2 id="winChartTitle">Win % · VPIP % · PFR %</h2>
                     </div>
-                    <div class="canvas-box">
-                        <canvas id="winRateChart"></canvas>
+                    <div class="svg-box" id="winRateChartWrap"></div>
+                </section>
+            </div>
+
+            <div class="charts-2col">
+                <section class="card">
+                    <div class="card-header">
+                        <h2>Winning Hand Categories</h2>
                     </div>
+                    <div id="categoriesChart" class="categories-list"></div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <h2>Top Biggest Pots</h2>
+                    </div>
+                    <div id="bigPotsList" class="bigpots-list"></div>
                 </section>
             </div>
 
             <section class="card">
                 <div class="card-header">
-                    <h2>История запусков</h2>
+                    <h2>Run History</h2>
                 </div>
                 <div id="historyList" class="history-list"></div>
             </section>
@@ -227,6 +243,146 @@
     </section>
 </main>
 
-<script src="/app.js"></script>
+<!-- PAGE 2: AI LAB (NEURAL NETWORK TRAINING) -->
+<main id="pageAiLab" class="layout hidden">
+    <aside class="sidebar">
+        <section class="card">
+            <div class="card-header">
+                <h2>Neural Bot Parameters</h2>
+            </div>
+            <form id="trainForm" class="form-grid" novalidate>
+                <label>
+                    Model Name
+                    <input type="text" id="nnName" value="AlphaHoldem-v1" required />
+                </label>
+                <div class="row-2">
+                    <label>
+                        Table Size
+                        <select id="nnTableSize">
+                            <option value="2" selected>Heads-Up (1v1)</option>
+                            <option value="6">6-Max Table</option>
+                        </select>
+                    </label>
+                    <label>
+                        Network Size
+                        <select id="nnArch">
+                            <option value="64,32">Small (64×32)</option>
+                            <option value="128,64" selected>Standard (128×64)</option>
+                            <option value="256,128">Deep (256×128)</option>
+                        </select>
+                    </label>
+                </div>
+
+                <div class="custom-params">
+                    <strong style="font-size:12px;">Stage 1: vs Heuristics</strong>
+                    <div class="row-2">
+                        <label>
+                            Opponent
+                            <select id="nnS1Opp">
+                                <option value="MIXED" selected>Mixed (TAG/BAL/LAG)</option>
+                                <option value="TAG">TAG Only</option>
+                                <option value="BALANCED">BALANCED Only</option>
+                                <option value="LAG">LAG Only</option>
+                            </select>
+                        </label>
+                        <label>
+                            Hands (Stage 1)
+                            <input type="number" id="nnS1Hands" value="4000" min="200" max="50000" step="1" />
+                        </label>
+                    </div>
+                    <label class="checkbox-row">
+                        <input type="checkbox" id="nnWarmup" checked />
+                        <span>Fast warm-start (first 20% of Stage 1)</span>
+                    </label>
+                </div>
+
+                <div class="custom-params">
+                    <strong style="font-size:12px;">Stage 2: Self-Play League</strong>
+                    <label>
+                        Hands (Stage 2 — self-play)
+                        <input type="number" id="nnS2Hands" value="6000" min="0" max="100000" step="1" />
+                    </label>
+                </div>
+
+                <div class="row-2">
+                    <label>
+                        Learning Rate
+                        <input type="number" id="nnLr" value="0.0008" step="0.0001" />
+                    </label>
+                    <label>
+                        Entropy (Exploration)
+                        <input type="number" id="nnEntropy" value="0.015" step="0.005" />
+                    </label>
+                </div>
+
+                <div class="row-2">
+                    <label>
+                        Checkpoint every N hands
+                        <input type="number" id="nnEvalInterval" value="500" min="200" step="1" />
+                    </label>
+                    <label>
+                        Hands per Evaluation
+                        <input type="number" id="nnEvalHands" value="200" min="100" step="1" />
+                    </label>
+                </div>
+
+                <div id="trainError" class="alert-error hidden"></div>
+
+                <div class="row-2">
+                    <button type="submit" id="startTrainBtn" class="btn btn-primary">▶ Start Training</button>
+                    <button type="button" id="stopTrainBtn" class="btn btn-secondary" disabled>⏹ Stop</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h2>Saved Models (./models)</h2>
+                <button type="button" class="btn-link" id="refreshModelsBtn">Refresh</button>
+            </div>
+            <div id="savedModelsList" class="bots-list"></div>
+        </section>
+    </aside>
+
+    <section class="content">
+        <section class="card">
+            <div class="card-header">
+                <h2 id="trainStageLabel">Waiting to start training</h2>
+                <span class="badge" id="trainSpeedBadge">IDLE</span>
+            </div>
+            <div class="progress-track">
+                <div class="progress-fill" id="trainProgressBar" style="width:0%"></div>
+            </div>
+            <p class="hint" id="trainProgressText" style="margin-top:8px;">Configure Stage 1 and Stage 2 on the left and click "Start Training". Once finished, the neural bot will be automatically added to the Arena.</p>
+        </section>
+
+        <div class="kpi-grid" id="trainKpiGrid"></div>
+
+        <section class="card">
+            <div class="card-header">
+                <h2>Learning Curve: Eval BB/100 vs Heuristics (Duplicate Evaluation)</h2>
+            </div>
+            <div class="svg-box tall" id="trainEvalChartWrap"></div>
+        </section>
+
+        <div class="charts-2col">
+            <section class="card">
+                <div class="card-header">
+                    <h2>Network Convergence (Policy &amp; Value Loss)</h2>
+                </div>
+                <div class="svg-box" id="trainLossChartWrap"></div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <h2>Neural Net Action Distribution</h2>
+                </div>
+                <div id="trainActionsDist" class="categories-list"></div>
+            </section>
+        </div>
+    </section>
+</main>
+
+<script src="/app.js?v=3"></script>
 </body>
 </html>

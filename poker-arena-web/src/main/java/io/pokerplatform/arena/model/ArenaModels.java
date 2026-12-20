@@ -41,33 +41,13 @@ public final class ArenaModels {
             this.bluffFrequency = bluffFrequency;
         }
 
-        public synchronized String id() {
-            return id;
-        }
-
-        public synchronized String name() {
-            return name;
-        }
-
-        public synchronized String type() {
-            return type;
-        }
-
-        public synchronized double tightness() {
-            return tightness;
-        }
-
-        public synchronized double aggression() {
-            return aggression;
-        }
-
-        public synchronized double bluffFrequency() {
-            return bluffFrequency;
-        }
-
-        public synchronized long bankroll() {
-            return bankroll;
-        }
+        public synchronized String id() { return id; }
+        public synchronized String name() { return name; }
+        public synchronized String type() { return type; }
+        public synchronized double tightness() { return tightness; }
+        public synchronized double aggression() { return aggression; }
+        public synchronized double bluffFrequency() { return bluffFrequency; }
+        public synchronized long bankroll() { return bankroll; }
 
         public synchronized void addBankroll(long amount) {
             this.bankroll += amount;
@@ -158,6 +138,13 @@ public final class ArenaModels {
             int handsPlayed,
             int handsWon,
             double handWinPercent,
+            double vpipPercent,
+            double pfrPercent,
+            double aggressionFactor,
+            double wtsdPercent,
+            double wsdPercent,
+            int allInCount,
+            String bestHandDescription,
             int tournamentsPlayed,
             int tournamentsWon,
             double tournamentWinPercent,
@@ -176,6 +163,21 @@ public final class ArenaModels {
     ) {
     }
 
+    public record CategoryStat(
+            String category,
+            int count,
+            double percent
+    ) {
+    }
+
+    public record BigPotEntry(
+            int handNumber,
+            String winnerName,
+            long potAmount,
+            String handDescription
+    ) {
+    }
+
     public record SimulationSummary(
             String simulationId,
             String mode,
@@ -184,6 +186,8 @@ public final class ArenaModels {
             double handsPerSecond,
             int totalHandsPlayed,
             int totalTournamentsPlayed,
+            int showdownsCount,
+            double showdownPercent,
             long smallBlind,
             long bigBlind,
             long buyIn,
@@ -193,6 +197,8 @@ public final class ArenaModels {
             List<String> chartLabels,
             String chartYAxisLabel,
             List<ChartSeries> chartSeries,
+            List<CategoryStat> winningCategories,
+            List<BigPotEntry> biggestPots,
             List<String> highlights
     ) {
     }

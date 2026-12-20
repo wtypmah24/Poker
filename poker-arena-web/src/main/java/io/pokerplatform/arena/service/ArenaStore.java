@@ -3,25 +3,27 @@ package io.pokerplatform.arena.service;
 import io.pokerplatform.arena.model.ArenaModels.BotProfile;
 import io.pokerplatform.arena.model.ArenaModels.BotView;
 import io.pokerplatform.arena.model.ArenaModels.SimulationSummary;
+import io.pokerplatform.nn.ActorCriticNetwork;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Потокобезопасное хранилище созданных ботов, их банкроллов и истории симуляций.
+ * Потокобезопасное хранилище созданных ботов (включая нейросетевых), их банкроллов и истории симуляций.
  */
 public final class ArenaStore {
     private final Map<String, BotProfile> bots = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<String, ActorCriticNetwork> neuralNetworks = Collections.synchronizedMap(new HashMap<>());
     private final List<SimulationSummary> history = Collections.synchronizedList(new ArrayList<>());
     private final AtomicInteger botSeq = new AtomicInteger(1);
     private final AtomicInteger simSeq = new AtomicInteger(1);
 
     public ArenaStore() {
-        // Стартовый набор ботов для быстрого запуска сразу после открытия localhost
         createBot("Atlas [TAG]", "TAG", 15000, 0.65, 0.72, 0.10);
         createBot("Nova [LAG]", "LAG", 15000, 0.35, 0.80, 0.25);
         createBot("Vega [BALANCED]", "BALANCED", 15000, 0.50, 0.62, 0.16);
@@ -36,6 +38,10 @@ public final class ArenaStore {
 
     public BotProfile getBot(String id) {
         return bots.get(id);
+    }
+
+    public ActorCriticNetwork getNeuralNetwork(String botId) {
+        return neuralNetworks.get(botId);
     }
 
     public BotView createBot(
@@ -67,6 +73,15 @@ public final class ArenaStore {
         return profile.toView();
     }
 
+    public BotView registerNeuralBot(String name, long bankroll, ActorCriticNetwork network) {
+        String id = "bot-" + botSeq.getAndIncrement();
+        String safeName = (name == null || name.isBlank()) ? ("Neural-" + id) : name.trim();
+        BotProfile profile = new BotProfile(id, safeName, "NEURAL", Math.max(0, bankroll), 0.5, 0.5, 0.2);
+        neuralNetworks.put(id, network.copySnapshot());
+        bots.put(id, profile);
+        return profile.toView();
+    }
+
     public BotView addBankroll(String botId, long amount) {
         if (amount <= 0) {
             throw new IllegalArgumentException("Сумма пополнения должна быть положительной");
@@ -80,6 +95,7 @@ public final class ArenaStore {
     }
 
     public boolean deleteBot(String botId) {
+        neuralNetworks.remove(botId);
         return bots.remove(botId) != null;
     }
 

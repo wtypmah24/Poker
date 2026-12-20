@@ -10,6 +10,8 @@ import io.pokerplatform.arena.model.ArenaModels.SimulationSummary;
 import io.pokerplatform.arena.service.ArenaStore;
 import io.pokerplatform.arena.service.SimulationService;
 import io.pokerplatform.bots.BotRegistry;
+import io.pokerplatform.arena.service.TrainingService;
+import io.pokerplatform.nn.TrainingModels.TrainingConfig;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -29,6 +31,7 @@ public final class ArenaWebApplication {
 
     private final ArenaStore store = new ArenaStore();
     private final SimulationService simulationService = new SimulationService(store);
+    private final TrainingService trainingService = new TrainingService(store);
 
     public static void main(String[] args) throws IOException {
         int port = resolvePort(args);
@@ -52,6 +55,8 @@ public final class ArenaWebApplication {
     public void start(int port) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
         server.setExecutor(Executors.newFixedThreadPool(4));
+
+        server.createContext("/api/training", this::handleTraining);
 
         server.createContext("/api/health", this::handleHealth);
         server.createContext("/api/bot-types", this::handleBotTypes);
@@ -259,6 +264,63 @@ public final class ArenaWebApplication {
         ex.sendResponseHeaders(status, bytes.length);
         try (OutputStream os = ex.getResponseBody()) {
             os.write(bytes);
+        }
+    }
+
+    private void handleTraining(HttpExchange ex) throws IOException {
+        if (handleCorsPreflight(ex)) return;
+        String path = ex.getRequestURI().getPath();
+        String method = ex.getRequestMethod();
+
+        try {
+            if ("/api/training/status".equals(path) && "GET".equals(method)) {
+                sendJson(ex, 200, trainingService.getProgress());
+                return;
+            }
+            if ("/api/training/models".equals(path) && "GET".equals(method)) {
+                sendJson(ex, 200, trainingService.listSavedModels());
+                return;
+            }
+            if ("/api/training/start".equals(path) && "POST".equals(method)) {
+                Map<String, Object> body = MiniJson.parseObject(readBody(ex));
+                TrainingConfig cfg = new TrainingConfig(
+                        MiniJson.str(body, "modelName", "AlphaHoldem-v1"),
+                        MiniJson.integer(body, "tableSize", 2),
+                        MiniJson.integer(body, "hidden1", 128),
+                        MiniJson.integer(body, "hidden2", 64),
+                        MiniJson.integer(body, "stage1Hands", 4000),
+                        MiniJson.integer(body, "stage2Hands", 6000),
+                        MiniJson.dbl(body, "learningRate", 0.0008),
+                        MiniJson.dbl(body, "entropyCoef", 0.015),
+                        MiniJson.integer(body, "evalInterval", 500),
+                        MiniJson.integer(body, "evalHands", 200),
+                        MiniJson.str(body, "stage1Opponent", "MIXED"),
+                        MiniJson.bool(body, "imitationWarmup", true),
+                        MiniJson.lng(body, "seed", 0)
+                );
+                sendJson(ex, 200, trainingService.startTraining(cfg));
+                return;
+            }
+            if ("/api/training/stop".equals(path) && "POST".equals(method)) {
+                sendJson(ex, 200, trainingService.stopTraining());
+                return;
+            }
+            if ("/api/training/load".equals(path) && "POST".equals(method)) {
+                Map<String, Object> body = MiniJson.parseObject(readBody(ex));
+                BotView loaded = trainingService.loadModelIntoArena(
+                        MiniJson.str(body, "fileName", ""),
+                        MiniJson.str(body, "botName", ""),
+                        MiniJson.lng(body, "bankroll", 15000)
+                );
+                sendJson(ex, 200, loaded);
+                return;
+            }
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            sendJson(ex, 400, Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            e.printStackTrace();
+            sendJson(ex, 500, Map.of("error", e.getMessage() == null ? "Training error" : e.getMessage()));
         }
     }
 }
