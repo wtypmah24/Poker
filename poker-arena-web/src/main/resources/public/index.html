@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Poker AI Arena — Симулятор и Аналитика</title>
+    <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<header class="topbar">
+    <div class="brand">
+        <span class="brand-suit">♠</span>
+        <div>
+            <h1>Poker AI Arena</h1>
+            <p>Управление ботами, банкроллами и симуляциями Cash / Sit &amp; Go</p>
+        </div>
+    </div>
+    <div class="server-pill" id="serverStatus">
+        <span class="dot"></span> Подключение...
+    </div>
+</header>
+
+<main class="layout">
+    <!-- ЛЕВАЯ КОЛОНКА: Боты + Настройки арены -->
+    <aside class="sidebar">
+        <section class="card">
+            <div class="card-header">
+                <h2>1. Создать бота</h2>
+            </div>
+            <form id="createBotForm" class="form-grid">
+                <label>
+                    Имя бота
+                    <input type="text" id="botName" placeholder="Например: Shark-99" required />
+                </label>
+                <div class="row-2">
+                    <label>
+                        Стиль (стратегия)
+                        <select id="botType"></select>
+                    </label>
+                    <label>
+                        Стартовый банкролл
+                        <input type="number" id="botBankroll" value="15000" min="0" step="1" required />
+                    </label>
+                </div>
+
+                <div id="customBotParams" class="custom-params hidden">
+                    <div class="slider-row">
+                        <span>Тайтовость: <strong id="tightVal">0.55</strong></span>
+                        <input type="range" id="botTightness" min="0.1" max="0.9" step="0.05" value="0.55" />
+                    </div>
+                    <div class="slider-row">
+                        <span>Агрессия: <strong id="aggroVal">0.65</strong></span>
+                        <input type="range" id="botAggression" min="0.1" max="0.9" step="0.05" value="0.65" />
+                    </div>
+                    <div class="slider-row">
+                        <span>Частота блефа: <strong id="bluffVal">0.18</strong></span>
+                        <input type="range" id="botBluff" min="0.0" max="0.6" step="0.02" value="0.18" />
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-secondary">+ Добавить бота в пул</button>
+            </form>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h2>2. Пул ботов и банкролл</h2>
+                <div class="header-actions">
+                    <button type="button" class="btn-link" id="selectAllBots">Выбрать всех</button>
+                    <button type="button" class="btn-link" id="deselectAllBots">Сбросить</button>
+                </div>
+            </div>
+            <p class="hint">Отметьте от 2 до 10 ботов для участия в арене:</p>
+            <div id="botsList" class="bots-list"></div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h2>3. Настройка Арены</h2>
+            </div>
+
+            <div class="mode-switch">
+                <button type="button" class="mode-btn active" data-mode="CASH">Cash Game</button>
+                <button type="button" class="mode-btn" data-mode="SNG">Sit &amp; Go Турнир</button>
+            </div>
+
+            <form id="simForm" class="form-grid" novalidate>
+                <div id="cashFields" class="mode-fields">
+                    <div class="row-2">
+                        <label>
+                            Small Blind
+                            <input type="number" id="cashSb" value="10" min="1" step="1" />
+                        </label>
+                        <label>
+                            Big Blind
+                            <input type="number" id="cashBb" value="20" min="2" step="1" />
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label>
+                            Стек за столом
+                            <input type="number" id="cashStack" value="2000" min="50" step="1" />
+                        </label>
+                        <label>
+                            Кол-во раздач
+                            <input type="number" id="cashHands" value="1000" min="10" max="20000" step="1" />
+                        </label>
+                    </div>
+                    <label class="checkbox-row">
+                        <input type="checkbox" id="cashAutoRebuy" checked />
+                        <span>Авто-докупка при стеке &lt; 2 BB</span>
+                    </label>
+                    <label class="checkbox-row">
+                        <input type="checkbox" id="cashUseBankroll" />
+                        <span>Сажать с полным банкроллом каждого бота</span>
+                    </label>
+                </div>
+
+                <div id="sngFields" class="mode-fields hidden">
+                    <div class="row-2">
+                        <label>
+                            Бай-ин (вход)
+                            <input type="number" id="sngBuyIn" value="1000" min="10" step="1" />
+                        </label>
+                        <label>
+                            Стартовые фишки
+                            <input type="number" id="sngStack" value="1500" min="100" step="1" />
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label>
+                            Скорость блайндов
+                            <select id="sngSpeed">
+                                <option value="REGULAR">Regular</option>
+                                <option value="TURBO" selected>Turbo</option>
+                                <option value="HYPER">Hyper-Turbo</option>
+                            </select>
+                        </label>
+                        <label>
+                            Раздач на уровень
+                            <input type="number" id="sngHandsPerLevel" value="8" min="1" max="100" step="1" />
+                        </label>
+                    </div>
+                    <label>
+                        Кол-во турниров (1 = один стол, &gt;1 = серия SNG)
+                        <input type="number" id="sngTourneyCount" value="25" min="1" max="500" step="1" />
+                    </label>
+                </div>
+
+                <label>
+                    Random Seed (0 = случайный)
+                    <input type="number" id="simSeed" value="0" step="1" />
+                </label>
+
+                <div id="simError" class="alert-error hidden"></div>
+
+                <button type="submit" id="runSimBtn" class="btn btn-primary">
+                    ▶ Запустить симуляцию (<span id="selectedCount">0</span> ботов)
+                </button>
+            </form>
+        </section>
+    </aside>
+
+    <!-- ПРАВАЯ ЧАСТЬ: Результаты, таблицы и графики -->
+    <section class="content">
+        <div id="emptyState" class="card empty-state">
+            <div class="empty-icon">♦ ♣ ♥ ♠</div>
+            <h2>Арена готова к запуску</h2>
+            <p>Выберите от 2 до 10 ботов слева, настройте Cash-стол или Sit &amp; Go турнир и нажмите <strong>«Запустить симуляцию»</strong>.</p>
+        </div>
+
+        <div id="resultsPanel" class="results-panel hidden">
+            <div class="kpi-grid" id="kpiGrid"></div>
+
+            <section class="card">
+                <div class="card-header">
+                    <h2>Итоговая таблица результатов</h2>
+                    <span class="badge" id="simMetaBadge"></span>
+                </div>
+                <div class="table-wrap">
+                    <table id="standingsTable">
+                        <thead></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <ul id="highlightsList" class="highlights"></ul>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <h2 id="lineChartTitle">Динамика фишек / профита</h2>
+                    <div id="chartLegend" class="legend"></div>
+                </div>
+                <div class="canvas-box tall">
+                    <canvas id="lineChart"></canvas>
+                    <div id="lineTooltip" class="tooltip hidden"></div>
+                </div>
+            </section>
+
+            <div class="charts-2col">
+                <section class="card">
+                    <div class="card-header">
+                        <h2>Чистый выигрыш (фишки)</h2>
+                    </div>
+                    <div class="canvas-box">
+                        <canvas id="netBarChart"></canvas>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <h2 id="winChartTitle">Процент побед (%)</h2>
+                    </div>
+                    <div class="canvas-box">
+                        <canvas id="winRateChart"></canvas>
+                    </div>
+                </section>
+            </div>
+
+            <section class="card">
+                <div class="card-header">
+                    <h2>История запусков</h2>
+                </div>
+                <div id="historyList" class="history-list"></div>
+            </section>
+        </div>
+    </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>
