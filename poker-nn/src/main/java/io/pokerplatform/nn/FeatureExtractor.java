@@ -181,9 +181,16 @@ public final class FeatureExtractor {
         mask[2] = canAggro;
         mask[3] = canAggro;
         mask[4] = canAggro;
-        mask[5] = legal.canAllIn();
 
-        // Страховка на случай нестандартного состояния
+        // Запрещаем бессмысленные open-пуши на 100 BB: All-In доступен при SPR <= 3, крупном колле или отсутствии обычного рейза
+        SeatView me = findViewerSeat(view);
+        long myStack = me != null ? me.stack() : 0L;
+        long pot = Math.max(view.config().bigBlind(), view.totalPot());
+        long toCall = legal.canCall() ? legal.callAmount() : 0L;
+        boolean shortSpr = myStack <= pot * 3L;
+        boolean bigFacingBet = myStack > 0 && toCall >= myStack * 0.35;
+        mask[5] = legal.canAllIn() && (!canAggro || shortSpr || bigFacingBet);
+
         boolean any = false;
         for (boolean b : mask) {
             if (b) {

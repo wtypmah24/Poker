@@ -6,3 +6,4 @@ poker-frontend/dist/
 *.iml
 .DS_Store
 *.log
+models

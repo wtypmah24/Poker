@@ -81,7 +81,7 @@ public final class SimulationService {
             if (net == null) {
                 throw new IllegalStateException("Веса нейросети для бота " + p.name() + " не найдены");
             }
-            return new NeuralPokerBot(p.id(), p.name(), net, 0.35f, seed);
+            return new NeuralPokerBot(p.id(), p.name(), net, 0.18f, seed);
         }
         return ConfigurableBot.instantiate(
                 p.id(), p.name(), p.type(),

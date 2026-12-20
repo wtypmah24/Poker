@@ -31,7 +31,7 @@ public final class BotRegistry {
     );
 
     private static final Map<String, BotFactory> FACTORIES = Map.of(
-            "RANDOM", (id, name, seed) -> new RandomBot(id, name, seed),
+            "RANDOM", RandomBot::new,
             "TAG", (id, name, seed) -> new RuleBasedBot(id, name, RuleBasedBot.Profile.TAG, seed),
             "LAG", (id, name, seed) -> new RuleBasedBot(id, name, RuleBasedBot.Profile.LAG, seed),
             "BALANCED", (id, name, seed) -> new RuleBasedBot(id, name, RuleBasedBot.Profile.BALANCED, seed)

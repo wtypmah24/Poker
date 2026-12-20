@@ -224,22 +224,11 @@ public final class ActorCriticNetwork {
         int n = batch.size();
         float[] advs = new float[n];
         if (!supervisedMode) {
-            float mean = 0f;
             for (int i = 0; i < n; i++) {
                 TrainingStep s = batch.get(i);
-                advs[i] = s.rewardReturn() - s.forward().value();
-                mean += advs[i];
-            }
-            mean /= n;
-            float var = 0f;
-            for (int i = 0; i < n; i++) {
-                float d = advs[i] - mean;
-                var += d * d;
-            }
-            float std = (float) Math.sqrt(var / n) + 1e-6f;
-            for (int i = 0; i < n; i++) {
-                float norm = (advs[i] - mean) / std;
-                advs[i] = Math.max(-4f, Math.min(4f, norm));
+                float rawAdv = s.rewardReturn() - s.forward().value();
+                // Мягкое ограничение только от экстремальных выбросов (награда уже в масштабе 10 BB = 1.0)
+                advs[i] = Math.max(-12f, Math.min(12f, rawAdv));
             }
         }
 
@@ -277,7 +266,7 @@ public final class ActorCriticNetwork {
 
             float valErr = fp.value() - step.rewardReturn();
             totalValueLoss += 0.5f * valErr * valErr;
-            float dVal = 0.5f * Math.max(-3f, Math.min(3f, valErr));
+            float dVal = 0.5f * Math.max(-10f, Math.min(10f, valErr));
 
             float[] dLogits = new float[actionDim];
             for (int k = 0; k < actionDim; k++) {
@@ -343,7 +332,7 @@ public final class ActorCriticNetwork {
         scaleAndAddDecay(gwV, wValue, invN, 1e-4f);
         scale(gbV, invN);
 
-        clipGlobalNorm(1.0f, gw1, gb1, gw2, gb2, gwP, gbP, gwV, gbV);
+        clipGlobalNorm(2.0f, gw1, gb1, gw2, gb2, gwP, gbP, gwV, gbV);
 
         adamStep++;
         adamUpdate(w1, gw1, mw1, vw1, lr, adamStep);
