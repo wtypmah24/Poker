@@ -8,4 +8,6 @@ services:
       - "8085:8080"
     environment:
       PORT: "8080"
+    volumes:
+      - ./models:/app/models:ro
     restart: unless-stopped
