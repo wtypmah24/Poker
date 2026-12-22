@@ -1,6 +1,7 @@
 package io.pokerplatform.nn;
 
 import io.pokerplatform.bots.PokerBot;
+import io.pokerplatform.engine.event.GameEvent;
 import io.pokerplatform.engine.game.ActionType;
 import io.pokerplatform.engine.game.GamePhase;
 import io.pokerplatform.engine.game.PlayerAction;
@@ -10,8 +11,7 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Покерный бот на базе ActorCriticNetwork.
- * Автоматически адаптирует входные признаки под схему загруженной модели (v1, v2, v3, ...).
+ * Покерный бот на базе ActorCriticNetwork с онлайн-трекером HUD и определением архетипов оппонентов.
  */
 public final class NeuralPokerBot implements PokerBot {
     public record DecisionStep(ActorCriticNetwork.ForwardPass forward, int actionBucket) {
@@ -22,9 +22,11 @@ public final class NeuralPokerBot implements PokerBot {
     private final ActorCriticNetwork network;
     private final int[] featureIndexMap;
     private final boolean needsMonteCarlo;
+    private final boolean needsOpponentHud;
     private final float temperature;
     private final int mcTrials;
     private final Random random;
+    private final OpponentTracker opponentTracker = new OpponentTracker();
 
     private long currentHandNumber = -1;
     private boolean wasPreflopAggressor = false;
@@ -39,51 +41,61 @@ public final class NeuralPokerBot implements PokerBot {
         this.network = network;
         this.featureIndexMap = FeatureExtractor.buildIndexMap(network.featureNames);
         this.needsMonteCarlo = network.featureNames.stream().anyMatch(n -> n.startsWith("mc."));
+        this.needsOpponentHud = network.featureNames.stream().anyMatch(n -> n.startsWith("opp."));
         this.temperature = temperature;
         this.mcTrials = mcTrials;
         this.random = new Random(seed);
     }
 
-    @Override
-    public String id() {
-        return id;
+    @Override public String id() { return id; }
+    @Override public String name() { return name; }
+    @Override public String style() { return "NEURAL"; }
+
+    public boolean tracksOpponents() {
+        return needsOpponentHud;
     }
 
-    @Override
-    public String name() {
-        return name;
+    public void observeHandEvents(long bigBlind, List<GameEvent> events) {
+        if (needsOpponentHud) {
+            opponentTracker.observeHandEvents(bigBlind, events);
+        }
     }
 
-    @Override
-    public String style() {
-        return "NEURAL";
+    public void resetOpponentTracker() {
+        opponentTracker.reset();
+    }
+
+    public List<OpponentTracker.OpponentRead> getOpponentReads() {
+        return opponentTracker.getTrackedReads(id);
     }
 
     @Override
     public PlayerAction decide(PlayerView view) {
-        syncHandState(view);
-        int trials = needsMonteCarlo ? mcTrials : 0;
-        float[] full = FeatureExtractor.extract(view, wasPreflopAggressor, trials);
-        float[] features = FeatureExtractor.project(full, featureIndexMap);
-        boolean[] mask = FeatureExtractor.legalActionMask(view, network.allowDeepAllIn);
-        ActorCriticNetwork.ForwardPass fp = network.forward(features, mask, temperature);
-        int bucket = ActorCriticNetwork.sampleAction(fp.probs(), mask, random);
-        PlayerAction act = FeatureExtractor.toPlayerAction(id, bucket, view);
-        updateAggressor(view, act);
-        return act;
+        return decideInternal(view, null);
     }
 
     public PlayerAction decideAndRecord(PlayerView view, List<DecisionStep> trajectory) {
+        return decideInternal(view, trajectory);
+    }
+
+    private PlayerAction decideInternal(PlayerView view, List<DecisionStep> trajectory) {
         syncHandState(view);
+        OpponentTracker.OpponentSummary opp = OpponentTracker.OpponentSummary.NEUTRAL;
+        if (needsOpponentHud) {
+            opponentTracker.observeView(view, id);
+            opp = opponentTracker.snapshotFor(view, id);
+        }
         int trials = needsMonteCarlo ? mcTrials : 0;
-        float[] full = FeatureExtractor.extract(view, wasPreflopAggressor, trials);
+        float[] full = FeatureExtractor.extract(view, wasPreflopAggressor, trials, opp);
         float[] features = FeatureExtractor.project(full, featureIndexMap);
         boolean[] mask = FeatureExtractor.legalActionMask(view, network.allowDeepAllIn);
+
         ActorCriticNetwork.ForwardPass fp = network.forward(features, mask, temperature);
         int bucket = ActorCriticNetwork.sampleAction(fp.probs(), mask, random);
         if (trajectory != null) {
             trajectory.add(new DecisionStep(fp, bucket));
         }
+
         PlayerAction act = FeatureExtractor.toPlayerAction(id, bucket, view);
         updateAggressor(view, act);
         return act;

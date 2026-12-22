@@ -41,13 +41,33 @@ public final class ArenaModels {
             this.bluffFrequency = bluffFrequency;
         }
 
-        public synchronized String id() { return id; }
-        public synchronized String name() { return name; }
-        public synchronized String type() { return type; }
-        public synchronized double tightness() { return tightness; }
-        public synchronized double aggression() { return aggression; }
-        public synchronized double bluffFrequency() { return bluffFrequency; }
-        public synchronized long bankroll() { return bankroll; }
+        public synchronized String id() {
+            return id;
+        }
+
+        public synchronized String name() {
+            return name;
+        }
+
+        public synchronized String type() {
+            return type;
+        }
+
+        public synchronized double tightness() {
+            return tightness;
+        }
+
+        public synchronized double aggression() {
+            return aggression;
+        }
+
+        public synchronized double bluffFrequency() {
+            return bluffFrequency;
+        }
+
+        public synchronized long bankroll() {
+            return bankroll;
+        }
 
         public synchronized void addBankroll(long amount) {
             this.bankroll += amount;
@@ -186,6 +206,19 @@ public final class ArenaModels {
     ) {
     }
 
+    public record OpponentReadView(
+            String observerBotName,
+            String opponentName,
+            String archetype,
+            int handsObserved,
+            double vpipPercent,
+            double pfrPercent,
+            double flopFoldPercent,
+            double trAggroPercent,
+            double wtsdPercent
+    ) {
+    }
+
     public record SimulationSummary(
             String simulationId,
             String mode,
@@ -207,6 +240,7 @@ public final class ArenaModels {
             List<ChartSeries> chartSeries,
             List<CategoryStat> winningCategories,
             List<BigPotEntry> biggestPots,
+            List<OpponentReadView> neuralReads,
             List<String> highlights
     ) {
     }

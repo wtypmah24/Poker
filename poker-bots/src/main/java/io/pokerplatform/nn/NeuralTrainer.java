@@ -17,6 +17,8 @@ import io.pokerplatform.nn.TrainingModels.EvalCheckpoint;
 import io.pokerplatform.nn.TrainingModels.TrainingConfig;
 import io.pokerplatform.nn.TrainingModels.TrainingProgress;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -26,18 +28,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
- * Двухэтапный RL-тренер v3:
- * - Warm-start на базе GtoMathBot;
- * - Этап 1: Actor-Critic против GtoMathBot / Pro-лиги с раздельной Critic-сетью и KL-якорем;
- * - Этап 2: Self-Play лига + GtoMathBot якорь;
- * - Дубликатная оценка против GtoMathBot + BALANCED и сохранение лучшей модели в BotRegistry.
+ * Сбалансированный адаптивный RL-тренер (v4):
+ * - 50% GTO_MATH + 25% AlphaHoldem-v2/LimpTrapper + 25% Station/Nit/Maniac;
+ * - чистая оценка без шумных маньяков (50% GTO + 50% GTO+v2);
+ * - жёсткий контроль VPIP (12%..32%) при сохранении bestNet и KL-якорь 0.16f.
  */
 public final class NeuralTrainer {
     private static final long SB = 10;
     private static final long BB = 20;
     private static final long STACK = 2000;
-    private static final int BATCH_HANDS = 64;
     private static final int TRAIN_MC_TRIALS = 64;
+    private static final int SESSION_LENGTH = 150;
 
     private NeuralTrainer() {
     }
@@ -56,6 +57,8 @@ public final class NeuralTrainer {
         long seed = cfg.seed() == 0 ? System.currentTimeMillis() : cfg.seed();
         Random rng = new Random(seed);
 
+        ActorCriticNetwork v2TrapperAnchor = tryLoadV2Model();
+
         ActorCriticNetwork net = new ActorCriticNetwork(
                 FeatureExtractor.CURRENT_FEATURES,
                 cfg.hidden1(),
@@ -71,17 +74,15 @@ public final class NeuralTrainer {
         long startNs = System.nanoTime();
         double baselineBb100;
         double stage1Bb100 = 0.0;
-        double bestBb100;
-        ActorCriticNetwork bestNet;
+        double bestBb100 = -9999.0;
+        ActorCriticNetwork bestNet = net.copySnapshot();
         ActorCriticNetwork refAnchor = null;
         double lastPolicyLoss = 0.0;
         double lastValueLoss = 0.0;
         double lastEntropy = 1.5;
 
-        EvalStats baseline = evaluateDuplicate(net, tableSize, evalPairs);
+        EvalStats baseline = evaluateAdaptive(net, tableSize, evalPairs, v2TrapperAnchor);
         baselineBb100 = baseline.bb100;
-        bestBb100 = baselineBb100;
-        bestNet = net.copySnapshot();
         checkpoints.add(new EvalCheckpoint(
                 0, "BASELINE", round2(baseline.bb100), round2(baseline.winPct),
                 0, 0, 1.6, round2(baseline.vpipPct), round2(baseline.pfrPct)
@@ -100,6 +101,8 @@ public final class NeuralTrainer {
         int completed = 0;
         TableEngine trainEngine = null;
         Map<String, PokerBot> opponents = new HashMap<>();
+        OpponentTracker trainTracker = new OpponentTracker();
+        int sessionIdx = 0;
 
         for (int h = 1; h <= totalHands; h++) {
             if (stopFlag.get()) {
@@ -110,24 +113,26 @@ public final class NeuralTrainer {
             String stageName = isStage1 ? "STAGE_1_VS_HEURISTIC" : "STAGE_2_SELF_PLAY";
             boolean isWarmup = isStage1 && h <= warmupHands;
 
-            if (trainEngine == null || (h - 1) % 50 == 0 || h == s1Hands + 1) {
+            if (trainEngine == null || (h - 1) % SESSION_LENGTH == 0 || h == s1Hands + 1) {
+                sessionIdx++;
+                trainTracker.reset();
                 trainEngine = new TableEngine(TableConfig.cashGame("nn-train", tableSize, SB, BB, STACK));
                 opponents.clear();
                 trainEngine.seatPlayer(0, "nn-learner", cfg.modelName(), STACK, true);
 
                 for (int seat = 1; seat < tableSize; seat++) {
-                    String oppId = "opp-" + seat;
+                    String oppId = "opp-" + sessionIdx + "-" + seat;
                     PokerBot oppBot;
                     if (isStage1) {
-                        oppBot = createStage1Opponent(cfg.stage1Opponent(), oppId, seat, rng.nextLong());
+                        oppBot = createLeagueOpponent(cfg.stage1Opponent(), oppId, sessionIdx, seat, v2TrapperAnchor, rng.nextLong());
                     } else {
                         boolean useSnapshot = !selfPlayPool.isEmpty()
-                                && (tableSize == 2 ? (rng.nextDouble() < 0.55) : (seat < tableSize - 2));
+                                && (tableSize == 2 ? (rng.nextDouble() < 0.40) : (seat <= 2 && sessionIdx % 2 == 0));
                         if (useSnapshot) {
                             ActorCriticNetwork snap = selfPlayPool.get(rng.nextInt(selfPlayPool.size()));
-                            oppBot = new NeuralPokerBot(oppId, "Snap-" + seat, snap, 0.30f, TRAIN_MC_TRIALS, rng.nextLong());
+                            oppBot = new NeuralPokerBot(oppId, "Snap-" + seat, snap, 0.55f, TRAIN_MC_TRIALS, rng.nextLong());
                         } else {
-                            oppBot = createStage1Opponent(cfg.stage1Opponent(), oppId, seat, rng.nextLong());
+                            oppBot = createLeagueOpponent(cfg.stage1Opponent(), oppId, sessionIdx, seat, v2TrapperAnchor, rng.nextLong());
                         }
                     }
                     opponents.put(oppId, oppBot);
@@ -145,7 +150,6 @@ public final class NeuralTrainer {
             long preStack = getStack(trainEngine, "nn-learner");
             float progressRatio = (float) h / totalHands;
             float temp = isWarmup ? 0.70f : Math.max(0.50f, 0.85f - 0.35f * progressRatio);
-            NeuralPokerBot learner = new NeuralPokerBot("nn-learner", cfg.modelName(), net, temp, TRAIN_MC_TRIALS, rng.nextLong());
             PokerBot teacher = isWarmup
                     ? new GtoMathBot("nn-learner", "GtoTeacher", rng.nextLong())
                     : null;
@@ -161,26 +165,26 @@ public final class NeuralTrainer {
                 PlayerView view = trainEngine.getPlayerView(activeId);
 
                 if ("nn-learner".equals(activeId)) {
-                    PlayerAction act;
+                    OpponentTracker.OpponentSummary oppSummary = trainTracker.snapshotFor(view, "nn-learner");
+                    float[] feats = FeatureExtractor.extract(view, learnerRaisedPreflop, TRAIN_MC_TRIALS, oppSummary);
+                    boolean[] mask = FeatureExtractor.legalActionMask(view, false);
+                    var fp = net.forward(feats, mask, temp);
+
+                    int bucket;
                     if (isWarmup && teacher != null) {
-                        float[] feats = FeatureExtractor.extract(view, learnerRaisedPreflop, TRAIN_MC_TRIALS);
-                        boolean[] mask = FeatureExtractor.legalActionMask(view, false);
-                        var fp = net.forward(feats, mask, temp);
                         PlayerAction teacherAct = teacher.decide(view);
-                        int bucket = FeatureExtractor.mapActionToBucket(teacherAct, view);
+                        bucket = FeatureExtractor.mapActionToBucket(teacherAct, view);
                         if (!mask[bucket]) bucket = mask[1] ? 1 : 2;
-                        trajectory.add(new NeuralPokerBot.DecisionStep(fp, bucket));
-                        actionCounts[bucket]++;
-                        act = FeatureExtractor.toPlayerAction("nn-learner", bucket, view);
-                        if (view.phase() == GamePhase.PRE_FLOP && (act.type() == ActionType.BET
-                                || act.type() == ActionType.RAISE || act.type() == ActionType.ALL_IN)) {
-                            learnerRaisedPreflop = true;
-                        }
                     } else {
-                        act = learner.decideAndRecord(view, trajectory);
-                        if (!trajectory.isEmpty()) {
-                            actionCounts[trajectory.get(trajectory.size() - 1).actionBucket()]++;
-                        }
+                        bucket = ActorCriticNetwork.sampleAction(fp.probs(), mask, rng);
+                    }
+
+                    trajectory.add(new NeuralPokerBot.DecisionStep(fp, bucket));
+                    actionCounts[bucket]++;
+                    PlayerAction act = FeatureExtractor.toPlayerAction("nn-learner", bucket, view);
+                    if (view.phase() == GamePhase.PRE_FLOP && (act.type() == ActionType.BET
+                            || act.type() == ActionType.RAISE || act.type() == ActionType.ALL_IN)) {
+                        learnerRaisedPreflop = true;
                     }
                     applySafe(trainEngine, activeId, view, act);
                 } else {
@@ -188,7 +192,14 @@ public final class NeuralTrainer {
                     applySafe(trainEngine, activeId, view, opp.decide(view));
                 }
             }
-            trainEngine.drainEvents();
+
+            List<GameEvent> events = trainEngine.drainEvents();
+            trainTracker.observeHandEvents(BB, events);
+            for (PokerBot opp : opponents.values()) {
+                if (opp instanceof NeuralPokerBot nb) {
+                    nb.observeHandEvents(BB, events);
+                }
+            }
 
             long postStack = getStack(trainEngine, "nn-learner");
             float scaledReward = Math.max(-5.0f, Math.min(5.0f, (float) ((postStack - preStack) / (10.0 * BB))));
@@ -203,7 +214,7 @@ public final class NeuralTrainer {
                 float curEnt = (float) Math.max(0.03, cfg.entropyCoef());
                 ActorCriticNetwork.LossMetrics lm = isWarmup
                         ? net.trainSupervisedBatch(batch, curLr, 0.01f)
-                        : net.trainActorCriticBatch(batch, curLr, curEnt, refAnchor, 0.12f);
+                        : net.trainActorCriticBatch(batch, curLr, curEnt, refAnchor, 0.16f);
                 lastPolicyLoss = lm.policyLoss();
                 lastValueLoss = lm.valueLoss();
                 lastEntropy = lm.entropy();
@@ -226,8 +237,9 @@ public final class NeuralTrainer {
             completed = h;
 
             if (h == warmupHands || h == s1Hands || h == totalHands || h % evalInterval == 0) {
-                EvalStats eval = evaluateDuplicate(net, tableSize, evalPairs);
-                if (h >= warmupHands && eval.bb100 >= bestBb100) {
+                EvalStats eval = evaluateAdaptive(net, tableSize, evalPairs, v2TrapperAnchor);
+                boolean healthyVpip = eval.vpipPct >= 12.0 && eval.vpipPct <= 32.0;
+                if (h >= warmupHands && healthyVpip && eval.bb100 >= bestBb100) {
                     bestBb100 = eval.bb100;
                     bestNet = net.copySnapshot();
                 }
@@ -249,10 +261,10 @@ public final class NeuralTrainer {
             }
         }
 
-        EvalStats bestEval = evaluateDuplicate(bestNet, tableSize, evalPairs);
-        if (bestEval.bb100 > bestBb100) {
-            bestBb100 = bestEval.bb100;
+        if (bestBb100 < -9000.0) {
+            bestNet = net.copySnapshot();
         }
+        EvalStats bestEval = evaluateAdaptive(bestNet, tableSize, evalPairs, v2TrapperAnchor);
         BotRegistry.setNeuralNetwork(bestNet);
 
         String finalStatus = stopFlag.get() ? "STOPPED" : "COMPLETED";
@@ -269,37 +281,65 @@ public final class NeuralTrainer {
     private record EvalStats(double bb100, double winPct, double vpipPct, double pfrPct) {
     }
 
-    private static EvalStats evaluateDuplicate(ActorCriticNetwork net, int tableSize, int seedPairs) {
+    /**
+     * Чистая оценка без маньяк-дисперсии:
+     * 50% блоков против GTO_MATH + BALANCED, 50% против GTO_MATH + AlphaHoldem-v2.
+     */
+    private static EvalStats evaluateAdaptive(
+            ActorCriticNetwork net,
+            int tableSize,
+            int seedPairs,
+            ActorCriticNetwork v2TrapperAnchor
+    ) {
         long netChips = 0;
         int handsPlayed = 0;
         int handsWon = 0;
         int vpipCount = 0;
         int pfrCount = 0;
 
-        for (int s = 0; s < seedPairs; s++) {
-            long handSeed = 777_000L + s * 31L;
-            for (int rot = 0; rot < 2; rot++) {
-                int nnSeat = rot == 0 ? 0 : (tableSize / 2);
-                TableEngine engine = new TableEngine(TableConfig.cashGame("nn-eval", tableSize, SB, BB, STACK));
-                Map<String, PokerBot> bots = new HashMap<>();
+        int blockLen = 40;
+        int totalTarget = Math.max(160, seedPairs * 2);
+        int blocks = Math.max(4, totalTarget / blockLen);
 
-                for (int seat = 0; seat < tableSize; seat++) {
-                    if (seat == nnSeat) {
-                        bots.put("nn", new NeuralPokerBot("nn", "EvalNN", net, 0.60f, 120, handSeed + seat));
-                        engine.seatPlayer(seat, "nn", "EvalNN", STACK, true);
+        for (int b = 0; b < blocks; b++) {
+            boolean includeV2 = (b % 2 == 1);
+            int nnSeat = (b / 2) % tableSize;
+
+            TableEngine engine = new TableEngine(TableConfig.cashGame("nn-eval", tableSize, SB, BB, STACK));
+            NeuralPokerBot nnBot = new NeuralPokerBot("nn", "EvalNN", net, 0.55f, 90, 888_000L + b);
+            Map<String, PokerBot> bots = new HashMap<>();
+            bots.put("nn", nnBot);
+
+            for (int seat = 0; seat < tableSize; seat++) {
+                if (seat == nnSeat) {
+                    engine.seatPlayer(seat, "nn", "EvalNN", STACK, true);
+                } else {
+                    String oid = "eval-opp-" + b + "-" + seat;
+                    long s = 900_000L + b * 31L + seat;
+                    PokerBot opp;
+                    if (includeV2 && seat == (nnSeat + 1) % tableSize) {
+                        opp = (v2TrapperAnchor != null)
+                                ? new NeuralPokerBot(oid, "EvalV2", v2TrapperAnchor, 0.25f, 0, s)
+                                : ArchetypeBots.limpTrapper(oid, "EvalTrapper", s);
                     } else {
-                        String oid = "eval-opp-" + seat;
-                        PokerBot opp = (seat % 2 == 1)
-                                ? new GtoMathBot(oid, "EvalGTO", handSeed + seat)
-                                : new RuleBasedBot(oid, "EvalBAL", RuleBasedBot.Profile.BALANCED, handSeed + seat);
-                        bots.put(oid, opp);
-                        engine.seatPlayer(seat, oid, opp.name(), STACK, true);
+                        opp = (seat % 2 == 1)
+                                ? new GtoMathBot(oid, "EvalGTO", s)
+                                : new RuleBasedBot(oid, "EvalBAL", RuleBasedBot.Profile.BALANCED, s);
+                    }
+                    bots.put(oid, opp);
+                    engine.seatPlayer(seat, oid, opp.name(), STACK, true);
+                }
+            }
+            engine.drainEvents();
+
+            for (int h = 0; h < blockLen; h++) {
+                for (var seat : engine.getSnapshot().seats()) {
+                    if (seat.stack() < STACK / 2) {
+                        engine.rebuy(seat.playerId(), STACK - seat.stack());
                     }
                 }
-                engine.drainEvents();
-
                 long pre = getStack(engine, "nn");
-                engine.startHand(handSeed);
+                engine.startHand(777_000L + b * 1000L + h * 17L);
                 handsPlayed++;
 
                 int guard = 0;
@@ -310,9 +350,12 @@ public final class NeuralTrainer {
                     applySafe(engine, activeId, view, bots.get(activeId).decide(view));
                 }
 
+                List<GameEvent> events = engine.drainEvents();
+                nnBot.observeHandEvents(BB, events);
+
                 boolean didVpip = false;
                 boolean didPfr = false;
-                for (GameEvent ev : engine.drainEvents()) {
+                for (GameEvent ev : events) {
                     if (ev instanceof GameEvent.PlayerActed pa && "nn".equals(pa.playerId()) && pa.phase() == GamePhase.PRE_FLOP) {
                         if (pa.action() == ActionType.CALL || pa.action() == ActionType.BET
                                 || pa.action() == ActionType.RAISE || pa.action() == ActionType.ALL_IN) {
@@ -325,7 +368,6 @@ public final class NeuralTrainer {
                 }
                 if (didVpip) vpipCount++;
                 if (didPfr) pfrCount++;
-
                 if (engine.phase() == GamePhase.HAND_COMPLETE && engine.getSnapshot().winnerIds().contains("nn")) {
                     handsWon++;
                 }
@@ -341,8 +383,32 @@ public final class NeuralTrainer {
         return new EvalStats(bb100, winPct, vpipPct, pfrPct);
     }
 
-    private static PokerBot createStage1Opponent(String oppType, String oppId, int seat, long seed) {
-        String key = (oppType == null || oppType.isBlank()) ? "MIXED_PRO" : oppType.toUpperCase();
+    private static PokerBot createLeagueOpponent(
+            String oppType,
+            String oppId,
+            int sessionIdx,
+            int seat,
+            ActorCriticNetwork v2TrapperAnchor,
+            long seed
+    ) {
+        String key = (oppType == null || oppType.isBlank()) ? "ADAPTIVE_LEAGUE" : oppType.toUpperCase();
+        if ("ADAPTIVE_LEAGUE".equals(key)) {
+            int theme = sessionIdx % 4;
+            return switch (theme) {
+                case 0, 1 -> new GtoMathBot(oppId, "Opp-GTO", seed); // 50% столов: чистый GTO
+                case 2 -> (seat == 1 || seat == 3)
+                        ? ((v2TrapperAnchor != null)
+                        ? new NeuralPokerBot(oppId, "Opp-V2", v2TrapperAnchor, 0.25f, 0, seed)
+                        : ArchetypeBots.limpTrapper(oppId, "Opp-Trapper", seed))
+                        : new GtoMathBot(oppId, "Opp-GTO", seed); // 25%: GTO + ловушечный v2
+                default -> switch (seat % 4) { // 25%: смешанный стол с архетипами
+                    case 0 -> new GtoMathBot(oppId, "Opp-GTO", seed);
+                    case 1 -> ArchetypeBots.callingStation(oppId, "Opp-Station", seed);
+                    case 2 -> ArchetypeBots.nit(oppId, "Opp-Nit", seed);
+                    default -> ArchetypeBots.maniac(oppId, "Opp-Maniac", seed);
+                };
+            };
+        }
         if ("MIXED_PRO".equals(key)) {
             return switch (seat % 4) {
                 case 0, 1 -> new GtoMathBot(oppId, "Opp-GTO", seed);
@@ -358,6 +424,17 @@ public final class NeuralTrainer {
             };
         }
         return BotRegistry.create(key, oppId, "Opp-" + key, seed);
+    }
+
+    private static ActorCriticNetwork tryLoadV2Model() {
+        Path p = Path.of("models", "AlphaHoldem-v2.nn");
+        if (Files.isRegularFile(p)) {
+            try {
+                return ActorCriticNetwork.load(p);
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
     }
 
     private static void applySafe(TableEngine engine, String activeId, PlayerView view, PlayerAction action) {

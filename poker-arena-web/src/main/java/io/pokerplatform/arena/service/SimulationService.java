@@ -1,23 +1,12 @@
 package io.pokerplatform.arena.service;
 
 import io.pokerplatform.arena.bot.ConfigurableBot;
-import io.pokerplatform.arena.model.ArenaModels.BigPotEntry;
-import io.pokerplatform.arena.model.ArenaModels.BotProfile;
-import io.pokerplatform.arena.model.ArenaModels.BotSimulationStats;
-import io.pokerplatform.arena.model.ArenaModels.CategoryStat;
-import io.pokerplatform.arena.model.ArenaModels.ChartSeries;
-import io.pokerplatform.arena.model.ArenaModels.SimulationRequest;
-import io.pokerplatform.arena.model.ArenaModels.SimulationSummary;
+import io.pokerplatform.arena.model.ArenaModels;
+import io.pokerplatform.arena.model.ArenaModels.*;
 import io.pokerplatform.bots.BotRegistry;
 import io.pokerplatform.bots.PokerBot;
 import io.pokerplatform.engine.event.GameEvent;
-import io.pokerplatform.engine.game.ActionType;
-import io.pokerplatform.engine.game.GameException;
-import io.pokerplatform.engine.game.GamePhase;
-import io.pokerplatform.engine.game.LegalActions;
-import io.pokerplatform.engine.game.PlayerAction;
-import io.pokerplatform.engine.game.TableConfig;
-import io.pokerplatform.engine.game.TableEngine;
+import io.pokerplatform.engine.game.*;
 import io.pokerplatform.engine.tournament.BlindLevel;
 import io.pokerplatform.engine.tournament.BlindStructure;
 import io.pokerplatform.engine.tournament.Payout;
@@ -25,16 +14,9 @@ import io.pokerplatform.engine.tournament.PrizeStructure;
 import io.pokerplatform.engine.view.PlayerView;
 import io.pokerplatform.nn.ActorCriticNetwork;
 import io.pokerplatform.nn.NeuralPokerBot;
+import io.pokerplatform.nn.OpponentTracker;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Random;
-import java.util.Set;
+import java.util.*;
 
 /**
  * Запускает симуляции Cash Game и Sit & Go турниров напрямую через TableEngine,
@@ -166,7 +148,13 @@ public final class SimulationService {
                 tracker.handsWon.merge(winnerId, 1, Integer::sum);
             }
 
-            tracker.consumeHandEvents(actualHands, bb, engine.drainEvents(), winners);
+            List<GameEvent> handEvents = engine.drainEvents();
+            tracker.consumeHandEvents(actualHands, bb, handEvents, winners);
+            for (PokerBot b : botMap.values()) {
+                if (b instanceof NeuralPokerBot nb) {
+                    nb.observeHandEvents(bb, handEvents);
+                }
+            }
 
             if (h % sampleStep == 0 || h == handCount || !engine.canStartHand()) {
                 chartLabels.add("#" + h);
@@ -244,6 +232,7 @@ public final class SimulationService {
                 chartSeries,
                 tracker.buildCategoryStats(),
                 tracker.buildTopPots(),
+                collectNeuralReads(botMap, profiles),
                 highlights
         );
     }
@@ -358,6 +347,12 @@ public final class SimulationService {
 
                 List<GameEvent> events = engine.drainEvents();
                 tracker.consumeHandEvents(totalHandsPlayed, currentBb, events, winners);
+
+                for (PokerBot b : botMap.values()) {
+                    if (b instanceof NeuralPokerBot nb) {
+                        nb.observeHandEvents(currentBb, events);
+                    }
+                }
 
                 List<String> bustedThisHand = new ArrayList<>();
                 for (GameEvent ev : events) {
@@ -487,6 +482,7 @@ public final class SimulationService {
                 chartSeries,
                 tracker.buildCategoryStats(),
                 tracker.buildTopPots(),
+                collectNeuralReads(botMap, profiles),
                 highlights
         );
     }
@@ -862,5 +858,33 @@ public final class SimulationService {
 
     private static String formatSigned(long v) {
         return v >= 0 ? "+" + v : String.valueOf(v);
+    }
+
+    private static List<OpponentReadView> collectNeuralReads(
+            Map<String, PokerBot> botMap,
+            List<BotProfile> profiles
+    ) {
+        Map<String, String> nameById = new HashMap<>();
+        for (BotProfile p : profiles) nameById.put(p.id(), p.name());
+
+        List<OpponentReadView> reads = new ArrayList<>();
+        for (PokerBot bot : botMap.values()) {
+            if (bot instanceof NeuralPokerBot nb && nb.tracksOpponents()) {
+                for (OpponentTracker.OpponentRead r : nb.getOpponentReads()) {
+                    reads.add(new OpponentReadView(
+                            nb.name(),
+                            nameById.getOrDefault(r.playerId(), r.playerId()),
+                            r.archetype(),
+                            r.handsObserved(),
+                            r.vpipPercent(),
+                            r.pfrPercent(),
+                            r.flopFoldPercent(),
+                            r.trAggroPercent(),
+                            r.wtsdPercent()
+                    ));
+                }
+            }
+        }
+        return reads;
     }
 }

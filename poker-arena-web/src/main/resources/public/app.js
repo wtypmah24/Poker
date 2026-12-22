@@ -286,6 +286,7 @@ function showSimulation(sim) {
     renderPostflopHudTable(sim);
     renderCharts(sim);
     renderCategoriesAndBigPots(sim);
+    renderNeuralReads(sim);
     renderHistory();
 }
 
@@ -1091,6 +1092,28 @@ async function refreshSavedModels() {
         });
     } catch (ignored) {
     }
+}
+
+function renderNeuralReads(sim) {
+    const card = el("neuralReadsCard");
+    const reads = sim.neuralReads || [];
+    if (!reads.length) {
+        card.classList.add("hidden");
+        return;
+    }
+    card.classList.remove("hidden");
+    el("neuralReadsTable").querySelector("tbody").innerHTML = reads.map(r => `
+        <tr>
+            <td><strong>${escapeHtml(r.observerBotName)}</strong></td>
+            <td>${escapeHtml(r.opponentName)}</td>
+            <td><span class="style-tag">${escapeHtml(r.archetype)}</span></td>
+            <td>${r.handsObserved}</td>
+            <td>${r.vpipPercent}% / ${r.pfrPercent}%</td>
+            <td>${r.flopFoldPercent}%</td>
+            <td>${r.trAggroPercent}%</td>
+            <td>${r.wtsdPercent}%</td>
+        </tr>
+    `).join("");
 }
 
 init();

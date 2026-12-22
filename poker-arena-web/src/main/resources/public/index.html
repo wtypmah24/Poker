@@ -4,7 +4,7 @@
     <meta charset="UTF-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <title>Poker AI Arena — Simulator &amp; Analytics</title>
-    <link rel="stylesheet" href="/styles.css?v=4"/>
+    <link rel="stylesheet" href="/styles.css?v=5"/>
 </head>
 <body>
 <header class="topbar">
@@ -218,6 +218,30 @@
                 </div>
             </section>
 
+            <section class="card hidden" id="neuralReadsCard">
+                <div class="card-header">
+                    <h2>AI Opponent Classification (Neural Bot Reads)</h2>
+                    <span class="badge">Live Opponent Modeling</span>
+                </div>
+                <div class="table-wrap">
+                    <table id="neuralReadsTable">
+                        <thead>
+                        <tr>
+                            <th>Neural Bot</th>
+                            <th>Opponent</th>
+                            <th>Detected Archetype</th>
+                            <th>Hands</th>
+                            <th>VPIP / PFR</th>
+                            <th>Flop Fold</th>
+                            <th>Turn/River Aggro</th>
+                            <th>WTSD</th>
+                        </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
             <section class="card">
                 <div class="card-header">
                     <h2 id="lineChartTitle">Chips / Profit Trajectory</h2>
@@ -312,6 +336,9 @@
                                 <option value="TAG">TAG Only</option>
                                 <option value="BALANCED">BALANCED Only</option>
                                 <option value="LAG">LAG Only</option>
+                                <option value="ADAPTIVE_LEAGUE" selected>Adaptive League (GTO + Trapper/v2 + Station +
+                                    Nit + Maniac)
+                                </option>
                             </select>
                         </label>
                         <label>

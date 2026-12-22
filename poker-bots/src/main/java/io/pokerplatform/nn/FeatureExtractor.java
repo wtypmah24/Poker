@@ -49,12 +49,17 @@ public final class FeatureExtractor {
             "stack.spr", "bet.street_contrib_bb", "legal.can_call", "legal.can_aggro",
             "stack.short_push_fold", "bet.preflop_tier", "context.was_pfa",
             // 7. Позиция и стол (4)
-            "table.in_hand_ratio", "table.active_ratio", "pos.dist_from_btn", "table.is_multiway"
+            "table.in_hand_ratio", "table.active_ratio", "pos.dist_from_btn", "table.is_multiway",
+            // 8. HUD активных оппонентов: префлоп + постфлоп (8)
+            "opp.avg_vpip", "opp.avg_pfr", "opp.avg_flop_fold", "opp.avg_flop_aggro",
+            "opp.avg_turn_river_fold", "opp.avg_turn_river_aggro", "opp.avg_wtsd", "opp.confidence"
     );
 
     public static final int FEATURE_DIM = CURRENT_FEATURES.size();
 
-    /** Схема первых моделей (v1, 36 признаков). */
+    /**
+     * Схема первых моделей (v1, 36 признаков).
+     */
     public static final List<String> V1_FEATURES = List.of(
             "phase.preflop", "phase.flop", "phase.turn", "phase.river",
             "hole.hi_rank", "hole.lo_rank", "hole.paired", "hole.suited",
@@ -218,8 +223,12 @@ public final class FeatureExtractor {
         int maxSeats = Math.max(2, view.config().maxSeats());
         int inHand = 0, active = 0;
         for (SeatView s : view.seats()) {
-            if (s.status() == PlayerStatus.ACTIVE) { active++; inHand++; }
-            else if (s.status() == PlayerStatus.ALL_IN) { inHand++; }
+            if (s.status() == PlayerStatus.ACTIVE) {
+                active++;
+                inHand++;
+            } else if (s.status() == PlayerStatus.ALL_IN) {
+                inHand++;
+            }
         }
         int oppCount = Math.max(1, inHand - 1);
 
@@ -269,6 +278,185 @@ public final class FeatureExtractor {
         return f;
     }
 
+    public static float[] extract(
+            PlayerView view,
+            boolean wasPreflopAggressor,
+            int mcTrials,
+            OpponentTracker.OpponentSummary opp
+    ) {
+        float[] f = new float[FEATURE_DIM];
+        int idx = 0;
+
+        // 1. Улица (4)
+        GamePhase phase = view.phase();
+        f[idx++] = phase == GamePhase.PRE_FLOP ? 1f : 0f;
+        f[idx++] = phase == GamePhase.FLOP ? 1f : 0f;
+        f[idx++] = phase == GamePhase.TURN ? 1f : 0f;
+        f[idx++] = phase == GamePhase.RIVER ? 1f : 0f;
+
+        // 2. Карманные карты (7)
+        List<Card> hole = view.myHoleCards();
+        int hi = 2, lo = 2;
+        boolean paired = false, suited = false;
+        float preflopStr = 0.25f;
+        if (hole.size() >= 2) {
+            Card c1 = hole.get(0);
+            Card c2 = hole.get(1);
+            int r1 = c1.rank().value();
+            int r2 = c2.rank().value();
+            hi = Math.max(r1, r2);
+            lo = Math.min(r1, r2);
+            paired = r1 == r2;
+            suited = c1.suit() == c2.suit();
+            preflopStr = (float) evaluatePreflopStrength(c1, c2);
+        }
+        int gap = hi - lo;
+        f[idx++] = (hi - 2) / 12f;
+        f[idx++] = (lo - 2) / 12f;
+        f[idx++] = paired ? 1f : 0f;
+        f[idx++] = suited ? 1f : 0f;
+        f[idx++] = gap / 12f;
+        f[idx++] = preflopStr;
+        f[idx++] = (!paired && gap <= 2) ? 1f : 0f;
+
+        // 3. Текущая рука и дро (11)
+        List<Card> board = view.communityCards();
+        HandCategory cat = HandCategory.HIGH_CARD;
+        if (!hole.isEmpty()) {
+            if (hole.size() + board.size() >= 5) {
+                List<Card> combined = new ArrayList<>(hole.size() + board.size());
+                combined.addAll(hole);
+                combined.addAll(board);
+                HandRank rank = HandEvaluator.evaluate(combined);
+                cat = rank.category();
+            } else {
+                var cur = HandEvaluator.evaluateCurrentHand(hole, board);
+                if (cur != null) cat = cur.category();
+            }
+        }
+        f[idx++] = cat.ordinal() / 9f;
+        f[idx++] = cat.ordinal() >= HandCategory.ONE_PAIR.ordinal() ? 1f : 0f;
+        f[idx++] = cat.ordinal() >= HandCategory.TWO_PAIR.ordinal() ? 1f : 0f;
+        f[idx++] = cat.ordinal() >= HandCategory.THREE_OF_A_KIND.ordinal() ? 1f : 0f;
+        f[idx++] = cat.ordinal() >= HandCategory.STRAIGHT.ordinal() ? 1f : 0f;
+        f[idx++] = cat.ordinal() >= HandCategory.FLUSH.ordinal() ? 1f : 0f;
+        f[idx++] = cat.ordinal() >= HandCategory.FULL_HOUSE.ordinal() ? 1f : 0f;
+
+        boolean flushDraw = false;
+        boolean straightDraw = false;
+        if (!board.isEmpty() && board.size() < 5 && hole.size() >= 2) {
+            List<Card> combined = new ArrayList<>(hole.size() + board.size());
+            combined.addAll(hole);
+            combined.addAll(board);
+            flushDraw = hasFlushDraw(combined);
+            straightDraw = hasStraightDraw(combined);
+        }
+        f[idx++] = flushDraw ? 1f : 0f;
+        f[idx++] = straightDraw ? 1f : 0f;
+
+        boolean matchesBoard = false;
+        boolean topPairOrOverpair = false;
+        boolean topPairGoodKicker = false;
+        if (!board.isEmpty() && hole.size() >= 2) {
+            int maxBoardRank = 0;
+            for (Card b : board) maxBoardRank = Math.max(maxBoardRank, b.rank().value());
+            for (Card h : hole) {
+                for (Card b : board) {
+                    if (h.rank().value() == b.rank().value()) {
+                        matchesBoard = true;
+                        if (h.rank().value() == maxBoardRank) {
+                            topPairOrOverpair = true;
+                            int kicker = (h == hole.get(0)) ? hole.get(1).rank().value() : hole.get(0).rank().value();
+                            if (kicker >= 10) topPairGoodKicker = true;
+                        }
+                    }
+                }
+            }
+            if (paired && hi > maxBoardRank) {
+                topPairOrOverpair = true;
+                topPairGoodKicker = true;
+            }
+        }
+        f[idx++] = matchesBoard ? 1f : 0f;
+        f[idx++] = topPairOrOverpair ? 1f : 0f;
+
+        // 4. Текстура доски (5)
+        int maxSuit = maxSuitCount(board);
+        f[idx++] = board.size() / 5f;
+        f[idx++] = isBoardPaired(board) ? 1f : 0f;
+        f[idx++] = maxSuit / 5f;
+        f[idx++] = maxSuit >= 3 ? 1f : 0f;
+        f[idx++] = isBoardConnected(board) ? 1f : 0f;
+
+        int maxSeats = Math.max(2, view.config().maxSeats());
+        int inHand = 0, active = 0;
+        for (SeatView s : view.seats()) {
+            if (s.status() == PlayerStatus.ACTIVE) {
+                active++;
+                inHand++;
+            } else if (s.status() == PlayerStatus.ALL_IN) {
+                inHand++;
+            }
+        }
+        int oppCount = Math.max(1, inHand - 1);
+
+        double bb = Math.max(1.0, view.config().bigBlind());
+        SeatView me = findViewerSeat(view);
+        long myStack = me != null ? me.stack() : 0L;
+        long myStreetContrib = me != null ? me.streetContribution() : 0L;
+        LegalActions legal = view.legalActions();
+        long toCall = legal.canCall() ? legal.callAmount() : 0L;
+        double pot = Math.max(1.0, view.totalPot());
+        float potOdds = toCall > 0 ? (float) (toCall / (pot + toCall)) : 0f;
+
+        // 5. Monte Carlo эквити и EV-сигналы (4)
+        float equity = (board.size() >= 3 && hole.size() >= 2 && mcTrials > 0)
+                ? estimateQuickEquity(hole, board, oppCount, mcTrials)
+                : preflopStr;
+        f[idx++] = equity;
+        f[idx++] = equity - potOdds;
+        f[idx++] = equity * (inHand / (float) maxSeats);
+        f[idx++] = topPairGoodKicker ? 1f : 0f;
+
+        // 6. Банк, стеки и контекст торгов (11)
+        double effStackBB = (myStack + myStreetContrib) / bb;
+        double curBetBB = view.currentBet() / bb;
+        float betTier = curBetBB <= 1.0 ? 0f : (curBetBB <= 3.5 ? 0.33f : (curBetBB <= 8.0 ? 0.66f : 1.0f));
+
+        f[idx++] = (float) Math.min(200.0, myStack / bb) / 200f;
+        f[idx++] = (float) Math.min(200.0, pot / bb) / 200f;
+        f[idx++] = (float) Math.min(100.0, toCall / bb) / 100f;
+        f[idx++] = potOdds;
+        f[idx++] = (float) Math.min(20.0, myStack / Math.max(bb, pot)) / 20f;
+        f[idx++] = (float) Math.min(100.0, myStreetContrib / bb) / 100f;
+        f[idx++] = legal.canCall() ? 1f : 0f;
+        f[idx++] = (legal.canBet() || legal.canRaise()) ? 1f : 0f;
+        f[idx++] = effStackBB <= 15.0 ? 1f : 0f;
+        f[idx++] = betTier;
+        f[idx++] = wasPreflopAggressor ? 1f : 0f;
+
+        // 7. Позиция и стол (4)
+        int mySeatIdx = me != null ? me.seatIndex() : 0;
+        int distFromBtn = Math.floorMod(mySeatIdx - Math.max(0, view.buttonSeat()), maxSeats);
+        f[idx++] = inHand / (float) maxSeats;
+        f[idx++] = active / (float) maxSeats;
+        f[idx++] = distFromBtn / (float) Math.max(1, maxSeats - 1);
+        f[idx++] = inHand >= 3 ? 1f : 0f;
+
+        // 8. HUD активных оппонентов (8)
+        OpponentTracker.OpponentSummary o = opp != null ? opp : OpponentTracker.OpponentSummary.NEUTRAL;
+        f[idx++] = o.avgVpip();
+        f[idx++] = o.avgPfr();
+        f[idx++] = o.avgFlopFold();
+        f[idx++] = o.avgFlopAggro();
+        f[idx++] = o.avgTrFold();
+        f[idx++] = o.avgTrAggro();
+        f[idx++] = o.avgWtsd();
+        f[idx++] = o.confidence();
+
+        return f;
+    }
+
     public static boolean[] legalActionMask(PlayerView view) {
         return legalActionMask(view, false);
     }
@@ -298,7 +486,10 @@ public final class FeatureExtractor {
 
         boolean any = false;
         for (boolean b : mask) {
-            if (b) { any = true; break; }
+            if (b) {
+                any = true;
+                break;
+            }
         }
         if (!any) mask[1] = true;
         return mask;
@@ -380,8 +571,12 @@ public final class FeatureExtractor {
                 oppSeven[0] = deck[ptr++];
                 oppSeven[1] = deck[ptr++];
                 int oppEval = HandEvaluator.evaluateScore(oppSeven, 7);
-                if (oppEval > bestOpp) { bestOpp = oppEval; ties = 1; }
-                else if (oppEval == bestOpp) { ties++; }
+                if (oppEval > bestOpp) {
+                    bestOpp = oppEval;
+                    ties = 1;
+                } else if (oppEval == bestOpp) {
+                    ties++;
+                }
             }
             if (myEval > bestOpp) scoreSum += 1.0;
             else if (myEval == bestOpp) scoreSum += 1.0 / (ties + 1);
