@@ -1,16 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { HandReplayDto, HandSummary, SeatDto, TableViewDto, TournamentSummary } from '../types';
+import { BotDescriptor, HandReplayDto, HandSummary, HudStats, SeatDto, TableViewDto, TournamentSummary } from '../types';
+import { BotSelectOptions } from './BotSelectOptions';
 import { PlayingCard } from './PlayingCard';
+import { formatAf, formatPercent, formatSigned, PlayerStatsPanel } from './PlayerStatsPanel';
 
 interface PokerTableViewProps {
   table: TableViewDto;
   tournament: TournamentSummary | null;
   handHistory: HandSummary[];
   handReplay: HandReplayDto | null;
+  botCatalog: BotDescriptor[];
   fourColor: boolean;
   onAction: (action: string, amount?: number) => void;
   onBackToLobby: () => void;
   onLeaveSeat: () => void;
+  onDeleteTable: () => void;
   onJoinSeat: (seatIndex?: number) => void;
   onRebuy: (amount: number) => void;
   onSitOut: (sitOut: boolean) => void;
@@ -23,7 +27,7 @@ interface PokerTableViewProps {
   onSwitchTable: (tableId: string) => void;
 }
 
-type SideTab = 'log' | 'history' | 'controls' | 'tournament';
+type SideTab = 'log' | 'stats' | 'history' | 'controls' | 'tournament';
 
 function getSeatPosition(visualIndex: number, maxSeats: number): { left: string; top: string } {
   // Elliptical seat layout with seat 0 anchored at bottom-center for hero comfort
@@ -51,10 +55,12 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
   tournament,
   handHistory,
   handReplay,
+  botCatalog,
   fourColor,
   onAction,
   onBackToLobby,
   onLeaveSeat,
+  onDeleteTable,
   onJoinSeat,
   onRebuy,
   onSitOut,
@@ -70,6 +76,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
   const [selectedBotType, setSelectedBotType] = useState('BALANCED');
   const [betAmount, setBetAmount] = useState<number>(0);
   const [replayStep, setReplayStep] = useState(0);
+  const [confirmDeleteTable, setConfirmDeleteTable] = useState(false);
 
   const heroSeat = useMemo(
     () => table.seats.find((s) => s.playerId === table.viewerPlayerId) ?? null,
@@ -130,6 +137,16 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
     }
     return map;
   }, [table.showdownHands]);
+
+  const statsByPlayer = useMemo(() => {
+    const map = new Map<string, HudStats>();
+    for (const st of table.playerStats ?? []) {
+      map.set(st.playerId, st);
+    }
+    return map;
+  }, [table.playerStats]);
+
+  const playerStatsList = table.playerStats ?? [];
 
   const applyPreset = (fraction: number) => {
     if (sliderMax <= 0) return;
@@ -267,7 +284,17 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                 const isWinner = table.winnerIds.includes(seat.playerId) && table.phase === 'HAND_COMPLETE';
                 const isFolded = seat.status === 'FOLDED';
                 const isHero = seat.playerId === table.viewerPlayerId;
+                const isWaitingNextHand = seat.status === 'SITTING_OUT' && !seat.sitOutNextHand;
                 const showdown = showdownByPlayer.get(seat.playerId);
+                const seatStats = statsByPlayer.get(seat.playerId);
+                const seatHudTooltip = seatStats && seatStats.handsPlayed > 0
+                  ? [
+                      `${seat.displayName} (${seatStats.handsPlayed}h)`,
+                      `BB/100: ${formatSigned(seatStats.bbPer100, 1)} | VPIP: ${formatPercent(seatStats.vpipPercent)} | PFR: ${formatPercent(seatStats.pfrPercent)} | AF: ${formatAf(seatStats.aggressionFactor)}`,
+                      `WTSD: ${formatPercent(seatStats.wtsdPercent)} | W$SD: ${formatPercent(seatStats.wsdPercent)} | 3-Bet: ${formatPercent(seatStats.threeBetPercent)} | WWSF: ${formatPercent(seatStats.wwsfPercent)}`,
+                      `C-Bet: ${formatPercent(seatStats.cbetFlopPercent)} | F-C-Bet: ${formatPercent(seatStats.foldToCbetFlopPercent)} | F/T/R AFq: ${formatPercent(seatStats.flopAfqPercent)}/${formatPercent(seatStats.turnAfqPercent)}/${formatPercent(seatStats.riverAfqPercent)} | F-Riv: ${formatPercent(seatStats.foldToRiverBetPercent)}`,
+                    ].join('\n')
+                  : undefined;
 
                 return (
                   <div
@@ -306,13 +333,23 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                       </div>
                     )}
 
-                    <div className="seat-plate">
+                    <div className="seat-plate" title={seatHudTooltip}>
                       <div className="seat-name-row">
                         <span className="seat-name">{seat.displayName}</span>
                         {seat.isBot && <span className="bot-dot" title="AI Bot">AI</span>}
+                        {isWaitingNextHand && <span className="next-dot" title="Joins next hand">NEXT</span>}
                         {!seat.isOnline && !seat.isBot && <span className="offline-dot">OFF</span>}
                       </div>
                       <div className="seat-stack">{fmt(seat.stack)}</div>
+                      {seatStats && seatStats.handsPlayed > 0 && (
+                        <div className="seat-hud-mini">
+                          <span>{seatStats.vpipPercent.toFixed(0)}</span>
+                          <span className="sep">/</span>
+                          <span>{seatStats.pfrPercent.toFixed(0)}</span>
+                          <span className="sep">/</span>
+                          <span>{seatStats.aggressionFactor.toFixed(1)}</span>
+                        </div>
+                      )}
                     </div>
 
                     {seat.lastAction && (
@@ -451,6 +488,12 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
             </div>
           )}
         </div>
+
+        <PlayerStatsPanel
+          stats={playerStatsList}
+          seats={table.seats}
+          viewerPlayerId={table.viewerPlayerId}
+        />
       </div>
 
       {/* Right Side Drawer */}
@@ -458,6 +501,9 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
         <div className="drawer-tabs">
           <button className={sideTab === 'log' ? 'active' : ''} onClick={() => setSideTab('log')}>
             Log
+          </button>
+          <button className={sideTab === 'stats' ? 'active' : ''} onClick={() => setSideTab('stats')}>
+            Stats
           </button>
           <button
             className={sideTab === 'history' ? 'active' : ''}
@@ -486,6 +532,50 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                   {entry.message}
                 </div>
               ))}
+            </div>
+          )}
+
+          {sideTab === 'stats' && (
+            <div className="drawer-stats-list">
+              {playerStatsList.length === 0 ? (
+                <p className="empty-note">Statistics appear after players join and complete hands.</p>
+              ) : (
+                playerStatsList.map((row) => {
+                  const isHero = row.playerId === table.viewerPlayerId;
+                  const seat = table.seats.find((s) => s.playerId === row.playerId);
+                  const bbClass = row.bbPer100 > 0 ? 'stat-pos' : row.bbPer100 < 0 ? 'stat-neg' : '';
+                  return (
+                    <div key={row.playerId} className={`drawer-stat-card ${isHero ? 'hero' : ''}`}>
+                      <div className="drawer-stat-head">
+                        <span className="hud-player-cell">
+                          <strong>{row.displayName}</strong>
+                          {isHero && <span className="hud-badge hero">You</span>}
+                          {seat?.isBot && <span className="hud-badge bot">AI</span>}
+                        </span>
+                        <span className={`mono strong ${bbClass}`}>{formatSigned(row.bbPer100, 1)} BB/100</span>
+                      </div>
+                      <div className="drawer-stat-meta">
+                        <span>{row.handsPlayed} hands</span>
+                        <span>VPIP {formatPercent(row.vpipPercent)}</span>
+                        <span>PFR {formatPercent(row.pfrPercent)}</span>
+                        <span>AF {formatAf(row.aggressionFactor)}</span>
+                      </div>
+                      <div className="drawer-stat-meta">
+                        <span>WTSD {formatPercent(row.wtsdPercent)}</span>
+                        <span>W$SD {formatPercent(row.wsdPercent)}</span>
+                        <span>3-Bet {formatPercent(row.threeBetPercent)}</span>
+                        <span>WWSF {formatPercent(row.wwsfPercent)}</span>
+                      </div>
+                      <div className="drawer-stat-meta">
+                        <span>C-Bet {formatPercent(row.cbetFlopPercent)}</span>
+                        <span>F-CBet {formatPercent(row.foldToCbetFlopPercent)}</span>
+                        <span>AFq {row.flopAfqPercent.toFixed(0)}/{row.turnAfqPercent.toFixed(0)}/{row.riverAfqPercent.toFixed(0)}</span>
+                        <span>F-Riv {formatPercent(row.foldToRiverBetPercent)}</span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           )}
 
@@ -579,10 +669,7 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                 <div className="control-group">
                   <h4>AI Bots</h4>
                   <select value={selectedBotType} onChange={(e) => setSelectedBotType(e.target.value)}>
-                    <option value="BALANCED">Balanced Bot</option>
-                    <option value="TAG">Tight-Aggressive (TAG)</option>
-                    <option value="LAG">Loose-Aggressive (LAG)</option>
-                    <option value="RANDOM">Random Bot</option>
+                    <BotSelectOptions bots={botCatalog} />
                   </select>
                   <button
                     className="btn btn-primary btn-sm full"
@@ -591,6 +678,11 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                   >
                     + Add Bot to Table
                   </button>
+                  {!isBetweenHands && (
+                    <span className="control-hint">
+                      Hand in progress: added bots join next hand; removed bots auto-fold.
+                    </span>
+                  )}
                   {table.seats.some((s) => s.isBot) && (
                     <div className="bot-remove-list">
                       {table.seats
@@ -614,6 +706,38 @@ export const PokerTableView: React.FC<PokerTableViewProps> = ({
                 <div className="kv-row"><span>Seats</span><strong>{table.seats.length}/{table.maxSeats}</strong></div>
                 <div className="kv-row"><span>Rebuy</span><strong>{table.allowRebuy ? 'Allowed' : 'No'}</strong></div>
               </div>
+
+              {table.mode === 'CASH' && (
+                <div className="control-group">
+                  <h4>Manage Table</h4>
+                  {confirmDeleteTable ? (
+                    <div className="confirm-row">
+                      <button
+                        className="btn btn-danger-ghost btn-sm full"
+                        onClick={() => {
+                          setConfirmDeleteTable(false);
+                          onDeleteTable();
+                        }}
+                      >
+                        Confirm Delete Table
+                      </button>
+                      <button
+                        className="btn btn-ghost btn-sm full"
+                        onClick={() => setConfirmDeleteTable(false)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      className="btn btn-danger-ghost btn-sm full"
+                      onClick={() => setConfirmDeleteTable(true)}
+                    >
+                      Delete Table
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

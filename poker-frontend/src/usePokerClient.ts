@@ -5,6 +5,7 @@ import {
   HandReplayDto,
   HandSummary,
   LobbySnapshot,
+  TableDeletedPayload,
   TableViewDto,
   TournamentSummary,
   WsEnvelope,
@@ -174,6 +175,17 @@ export function usePokerClient() {
             setHandReplay(msg.payload as HandReplayDto);
             break;
           }
+          case 'TABLE_DELETED': {
+            const p = msg.payload as TableDeletedPayload;
+            if (activeTableIdRef.current === p.tableId) {
+              activeTableIdRef.current = null;
+              setActiveTable(null);
+              setHandReplay(null);
+              setHandHistory([]);
+              showToast('info', `Table "${p.name}" was deleted`);
+            }
+            break;
+          }
           case 'ERROR': {
             const err = msg.payload as { code: string; message: string };
             showToast('error', err.message || err.code);
@@ -259,6 +271,13 @@ export function usePokerClient() {
     [send],
   );
 
+  const deleteTable = useCallback(
+    (tableId: string) => {
+      send('DELETE_TABLE', { tableId });
+    },
+    [send],
+  );
+
   const act = useCallback(
     (tableId: string, action: string, amount?: number) => {
       if (action === 'BET' || action === 'RAISE' || action === 'CALL' || action === 'ALL_IN') {
@@ -287,6 +306,7 @@ export function usePokerClient() {
     openTable,
     closeTableView,
     leaveSeat,
+    deleteTable,
     act,
   };
 }

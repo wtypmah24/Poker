@@ -193,6 +193,34 @@ class TableEngineTest {
     }
 
     @Test
+    void addingAndRemovingBotMidHandConservesChipsAndContinuesCleanly() {
+        TableEngine engine = new TableEngine(TableConfig.cashGame("mid", 6, 10, 20, 1000));
+        engine.seatPlayer(0, "human", "Alice", 1000, false);
+        engine.seatPlayer(1, "bot1", "Bot1", 1000, true);
+        engine.startHand(77L);
+
+        // Add another bot while hand is running -> sits out current hand
+        engine.seatPlayer(2, "bot2", "Bot2", 1000, true);
+        var bot2Seat = engine.getSnapshot().seats().stream()
+                .filter(s -> s.playerId().equals("bot2")).findFirst().orElseThrow();
+        assertEquals(PlayerStatus.SITTING_OUT, bot2Seat.status());
+
+        // Remove bot1 (who already posted a blind) mid-hand -> dead money awarded to human
+        long returned = engine.removePlayer("bot1");
+        assertEquals(GamePhase.HAND_COMPLETE, engine.phase());
+        long humanStack = engine.getSnapshot().seats().stream()
+                .filter(s -> s.playerId().equals("human")).findFirst().orElseThrow().stack();
+        long bot2Stack = engine.getSnapshot().seats().stream()
+                .filter(s -> s.playerId().equals("bot2")).findFirst().orElseThrow().stack();
+        assertEquals(3000L, returned + humanStack + bot2Stack, "Chips must be conserved when removing a bot mid-hand");
+
+        // Next hand starts cleanly with human and newly added bot2
+        engine.startHand(78L);
+        assertEquals(GamePhase.PRE_FLOP, engine.phase());
+        assertEquals(2, engine.getSnapshot().seats().stream().filter(s -> s.status().isInHand()).count());
+    }
+
+    @Test
     void stressTestOneThousandHandsConservesChipsExactly() {
         TableEngine engine = new TableEngine(TableConfig.cashGame("stress", 6, 10, 20, 1000));
         for (int i = 0; i < 6; i++) {

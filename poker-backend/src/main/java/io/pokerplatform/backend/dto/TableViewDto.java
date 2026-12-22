@@ -3,7 +3,7 @@ package io.pokerplatform.backend.dto;
 import io.pokerplatform.engine.card.Card;
 import io.pokerplatform.engine.eval.HandEvaluator;
 import io.pokerplatform.engine.game.LegalActions;
-import io.pokerplatform.engine.game.Pot;
+import io.pokerplatform.engine.stats.HudStats;
 import io.pokerplatform.engine.view.PlayerView;
 import io.pokerplatform.engine.view.SeatView;
 import io.pokerplatform.engine.view.ShowdownHand;
@@ -49,7 +49,8 @@ public record TableViewDto(
         int spectatorCount,
         int tournamentLevel,
         long tournamentNextLevelSeconds,
-        String tournamentStatus
+        String tournamentStatus,
+        List<HudStats> playerStats
 ) {
     public record CurrentHandDto(
             String category,
@@ -107,7 +108,8 @@ public record TableViewDto(
             int spectatorCount,
             int tournamentLevel,
             long tournamentNextLevelSeconds,
-            String tournamentStatus
+            String tournamentStatus,
+            List<HudStats> playerStats
     ) {
         boolean isSeated = view.viewerPlayerId() != null && view.seats().stream()
                 .anyMatch(s -> s.playerId().equals(view.viewerPlayerId()));
@@ -163,7 +165,8 @@ public record TableViewDto(
                 spectatorCount,
                 tournamentLevel,
                 tournamentNextLevelSeconds,
-                tournamentStatus
+                tournamentStatus,
+                playerStats != null ? List.copyOf(playerStats) : List.of()
         );
     }
 

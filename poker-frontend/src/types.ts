@@ -152,6 +152,38 @@ export interface CurrentHandDto {
   bestCards: string[];
 }
 
+export interface HudStats {
+  playerId: string;
+  displayName: string;
+  handsPlayed: number;
+  handsWon: number;
+  handWinPercent: number;
+  netChips: number;
+  netBb: number;
+  bbPer100: number;
+  vpipPercent: number;
+  pfrPercent: number;
+  threeBetPercent: number;
+  aggressionFactor: number;
+  wtsdPercent: number;
+  wsdPercent: number;
+  wwsfPercent: number;
+  cbetFlopPercent: number;
+  foldToCbetFlopPercent: number;
+  flopAfqPercent: number;
+  turnAfqPercent: number;
+  riverAfqPercent: number;
+  foldToRiverBetPercent: number;
+  allInCount: number;
+  biggestPotWon: number;
+  bestHandDescription: string;
+}
+
+export interface TableDeletedPayload {
+  tableId: string;
+  name: string;
+}
+
 export interface TableViewDto {
   tableId: string;
   name: string;
@@ -188,6 +220,7 @@ export interface TableViewDto {
   tournamentLevel: number;
   tournamentNextLevelSeconds: number;
   tournamentStatus?: string;
+  playerStats: HudStats[];
 }
 
 export interface HandSummary {

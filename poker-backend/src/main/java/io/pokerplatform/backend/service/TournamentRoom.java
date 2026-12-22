@@ -503,7 +503,7 @@ public final class TournamentRoom {
             BlindLevel lvl = blindStructure.levelAt(currentLevelIndex);
             long nextSec = status == Status.RUNNING ? Math.max(0, (levelEndsAtMs - System.currentTimeMillis()) / 1000L) : 0;
             int remaining = (int) entries.values().stream().filter(e -> !e.eliminated).count();
-            long prizePool = Math.max(entries.size(), status == Status.REGISTERING ? entries.size() : entries.size()) * startingStack;
+            long prizePool = entries.size() * startingStack;
 
             List<LobbyDtos.TournamentPlayerRow> rows = entries.values().stream()
                     .map(e -> new LobbyDtos.TournamentPlayerRow(

@@ -108,10 +108,12 @@ export const App: React.FC = () => {
           }
           handHistory={client.handHistory}
           handReplay={client.handReplay}
+          botCatalog={client.lobby?.bots ?? []}
           fourColor={fourColor}
           onAction={(action, amount) => client.act(client.activeTable!.tableId, action, amount)}
           onBackToLobby={client.closeTableView}
           onLeaveSeat={() => client.leaveSeat(client.activeTable!.tableId)}
+          onDeleteTable={() => client.deleteTable(client.activeTable!.tableId)}
           onJoinSeat={(seatIndex) => client.openTable(client.activeTable!.tableId, true, seatIndex)}
           onRebuy={(amount) => client.send('REBUY', { tableId: client.activeTable!.tableId, amount })}
           onSitOut={(sitOut) => client.send('SIT_OUT', { tableId: client.activeTable!.tableId, sitOut })}
@@ -129,6 +131,7 @@ export const App: React.FC = () => {
           playerId={client.identity?.playerId}
           onJoinTable={(tableId) => client.openTable(tableId, true)}
           onWatchTable={(tableId) => client.openTable(tableId, false)}
+          onDeleteTable={(tableId) => client.deleteTable(tableId)}
           onCreateTable={(params) => client.send('CREATE_TABLE', params)}
           onCreateTournament={(params) => client.send('CREATE_TOURNAMENT', params)}
           onJoinTournament={(tournamentId) => client.send('JOIN_TOURNAMENT', { tournamentId })}

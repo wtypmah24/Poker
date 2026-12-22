@@ -24,7 +24,7 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 
 /**
- * Точка входа для локального запуска AI Arena веб-интерфейса на http://localhost:8080.
+ * Точка входа для локального запуска AI Arena веб-интерфейса на http://localhost:8090.
  */
 public final class ArenaWebApplication {
     private static final int DEFAULT_PORT = 8090;

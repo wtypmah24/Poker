@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/sound.ts","./src/types.ts","./src/usepokerclient.ts","./src/components/lobbyview.tsx","./src/components/playingcard.tsx","./src/components/pokertableview.tsx"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/sound.ts","./src/types.ts","./src/usepokerclient.ts","./src/components/botselectoptions.tsx","./src/components/lobbyview.tsx","./src/components/playerstatspanel.tsx","./src/components/playingcard.tsx","./src/components/pokertableview.tsx"],"version":"5.9.3"}
