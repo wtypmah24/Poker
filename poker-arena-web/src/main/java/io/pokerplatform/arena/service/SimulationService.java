@@ -8,6 +8,7 @@ import io.pokerplatform.arena.model.ArenaModels.CategoryStat;
 import io.pokerplatform.arena.model.ArenaModels.ChartSeries;
 import io.pokerplatform.arena.model.ArenaModels.SimulationRequest;
 import io.pokerplatform.arena.model.ArenaModels.SimulationSummary;
+import io.pokerplatform.bots.BotRegistry;
 import io.pokerplatform.bots.PokerBot;
 import io.pokerplatform.engine.event.GameEvent;
 import io.pokerplatform.engine.game.ActionType;
@@ -37,7 +38,7 @@ import java.util.Set;
 
 /**
  * Запускает симуляции Cash Game и Sit & Go турниров напрямую через TableEngine,
- * собирает покерную HUD-статистику (VPIP, PFR, AF, WTSD, W$SD) и данные для SVG-графиков.
+ * собирает расширенный префлоп и постфлоп HUD (VPIP, PFR, 3-Bet, AF, WTSD, W$SD, WWSF, C-Bet, AFq по улицам).
  */
 public final class SimulationService {
     private static final int MAX_CHART_POINTS = 60;
@@ -78,10 +79,11 @@ public final class SimulationService {
     private PokerBot instantiateBot(BotProfile p, long seed) {
         if ("NEURAL".equalsIgnoreCase(p.type())) {
             ActorCriticNetwork net = store.getNeuralNetwork(p.id());
-            if (net == null) {
-                throw new IllegalStateException("Веса нейросети для бота " + p.name() + " не найдены");
+            if (net != null) {
+                float temp = net.inputDim >= 46 ? 0.55f : 0.25f;
+                return new NeuralPokerBot(p.id(), p.name(), net, temp, seed);
             }
-            return new NeuralPokerBot(p.id(), p.name(), net, 0.18f, seed);
+            return BotRegistry.create("NEURAL", p.id(), p.name(), seed);
         }
         return ConfigurableBot.instantiate(
                 p.id(), p.name(), p.type(),
@@ -155,12 +157,6 @@ public final class SimulationService {
             engine.startHand(rng.nextLong());
             actualHands++;
 
-            for (var seat : engine.getSnapshot().seats()) {
-                if (seat.status().isInHand()) {
-                    tracker.handsPlayed.merge(seat.playerId(), 1, Integer::sum);
-                }
-            }
-
             playCurrentHand(engine, botMap);
 
             List<String> winners = engine.phase() == GamePhase.HAND_COMPLETE
@@ -170,7 +166,7 @@ public final class SimulationService {
                 tracker.handsWon.merge(winnerId, 1, Integer::sum);
             }
 
-            tracker.consumeHandEvents(actualHands, engine.drainEvents(), winners);
+            tracker.consumeHandEvents(actualHands, bb, engine.drainEvents(), winners);
 
             if (h % sampleStep == 0 || h == handCount || !engine.canStartHand()) {
                 chartLabels.add("#" + h);
@@ -218,14 +214,14 @@ public final class SimulationService {
         List<String> highlights = new ArrayList<>();
         if (!standings.isEmpty()) {
             BotSimulationStats top = standings.get(0);
-            highlights.add("Лидер по фишкам: " + top.botName() + " (" + formatSigned(top.netChips()) + ", " + top.bbPer100() + " BB/100)");
+            highlights.add("Chip Leader: " + top.botName() + " (" + formatSigned(top.netChips()) + ", " + top.bbPer100() + " BB/100)");
             BotSimulationStats mostWins = standings.stream()
                     .max(Comparator.comparingInt(BotSimulationStats::handsWon))
                     .orElse(top);
-            highlights.add("Больше всего раздач выиграл: " + mostWins.botName() + " (" + mostWins.handsWon() + " раздач, " + mostWins.handWinPercent() + "%)");
+            highlights.add("Most Hands Won: " + mostWins.botName() + " (" + mostWins.handsWon() + " hands, " + mostWins.handWinPercent() + "%)");
         }
         double sdPct = actualHands == 0 ? 0.0 : round2((tracker.totalShowdowns * 100.0) / actualHands);
-        highlights.add("Сыграно раздач: " + actualHands + " | Дошло до вскрытия: " + tracker.totalShowdowns + " (" + sdPct + "%)");
+        highlights.add("Hands Played: " + actualHands + " | Reached Showdown: " + tracker.totalShowdowns + " (" + sdPct + "%)");
 
         return new SimulationSummary(
                 store.nextSimulationId(),
@@ -244,7 +240,7 @@ public final class SimulationService {
                 masterSeed,
                 standings,
                 chartLabels,
-                "Чистый выигрыш (фишки)",
+                "Net Chips Won",
                 chartSeries,
                 tracker.buildCategoryStats(),
                 tracker.buildTopPots(),
@@ -262,7 +258,7 @@ public final class SimulationService {
         for (BotProfile p : profiles) {
             if (p.bankroll() < buyIn) {
                 throw new IllegalArgumentException(
-                        "У бота \"" + p.name() + "\" недостаточно банкролла (" + p.bankroll() + ") для бай-ина SNG (" + buyIn + "). Пополните банкролл."
+                        "У бота \"" + p.name() + "\" недостаточно банкролла (" + p.bankroll() + ") для бай-ина SNG (" + buyIn + ")."
                 );
             }
         }
@@ -337,10 +333,12 @@ public final class SimulationService {
             List<String> eliminationOrder = new ArrayList<>(profiles.size());
             int sngHands = 0;
             int safetyMaxHands = 2000;
+            long currentBb = initialLevel.bigBlind();
 
             while (engine.canStartHand() && sngHands < safetyMaxHands) {
                 if (sngHands > 0 && sngHands % handsPerLevel == 0) {
                     BlindLevel lvl = blinds.levelAt(sngHands / handsPerLevel);
+                    currentBb = lvl.bigBlind();
                     engine.updateBlinds(lvl.smallBlind(), lvl.bigBlind(), lvl.ante());
                 }
 
@@ -348,12 +346,6 @@ public final class SimulationService {
                 engine.startHand(rng.nextLong());
                 sngHands++;
                 totalHandsPlayed++;
-
-                for (var seat : engine.getSnapshot().seats()) {
-                    if (seat.status().isInHand()) {
-                        tracker.handsPlayed.merge(seat.playerId(), 1, Integer::sum);
-                    }
-                }
 
                 playCurrentHand(engine, botMap);
 
@@ -365,7 +357,7 @@ public final class SimulationService {
                 }
 
                 List<GameEvent> events = engine.drainEvents();
-                tracker.consumeHandEvents(totalHandsPlayed, events, winners);
+                tracker.consumeHandEvents(totalHandsPlayed, currentBb, events, winners);
 
                 List<String> bustedThisHand = new ArrayList<>();
                 for (GameEvent ev : events) {
@@ -413,8 +405,8 @@ public final class SimulationService {
                 if (singleSngMode) {
                     BotProfile bp = store.getBot(pid);
                     String bName = bp != null ? bp.name() : pid;
-                    String prizeText = prize > 0 ? (" — приз +" + prize + " фишек") : "";
-                    highlights.add(place + " место: " + bName + prizeText);
+                    String prizeText = prize > 0 ? (" — prize +" + prize + " chips") : "";
+                    highlights.add("#" + place + ": " + bName + prizeText);
                 }
             }
 
@@ -463,9 +455,9 @@ public final class SimulationService {
         } else {
             standings.sort(Comparator.comparingLong(BotSimulationStats::netChips).reversed());
             BotSimulationStats top = standings.get(0);
-            highlights.add("Чемпион серии: " + top.botName() + " (побед: " + top.tournamentsWon() + "/" + tourneyCount + ", ROI: " + top.roiPercent() + "%)");
-            highlights.add("Всего турниров: " + tourneyCount + ", бай-ин: " + buyIn + ", призовой пул за турнир: " + totalPrizePool);
-            highlights.add("Скорость блайндов: " + speed + " (смена каждые " + handsPerLevel + " раздач)");
+            highlights.add("Series Champion: " + top.botName() + " (" + top.tournamentsWon() + "/" + tourneyCount + " wins, ROI: " + top.roiPercent() + "%)");
+            highlights.add("Tournaments: " + tourneyCount + ", Buy-in: " + buyIn + ", Prize Pool/SNG: " + totalPrizePool);
+            highlights.add("Blind Speed: " + speed + " (every " + handsPerLevel + " hands)");
         }
 
         double sdPct = totalHandsPlayed == 0 ? 0.0 : round2((tracker.totalShowdowns * 100.0) / totalHandsPlayed);
@@ -491,7 +483,7 @@ public final class SimulationService {
                 masterSeed,
                 standings,
                 chartLabels,
-                singleSngMode ? "Стек в турнире (фишки)" : "Кумулятивный профит (фишки)",
+                singleSngMode ? "Tournament Stack (Chips)" : "Cumulative Profit (Chips)",
                 chartSeries,
                 tracker.buildCategoryStats(),
                 tracker.buildTopPots(),
@@ -505,11 +497,32 @@ public final class SimulationService {
         final Map<String, Integer> handsWon = new HashMap<>();
         final Map<String, Integer> vpipHands = new HashMap<>();
         final Map<String, Integer> pfrHands = new HashMap<>();
+        final Map<String, Integer> threeBetOpps = new HashMap<>();
+        final Map<String, Integer> threeBetMade = new HashMap<>();
         final Map<String, Integer> aggressiveActions = new HashMap<>();
         final Map<String, Integer> callActions = new HashMap<>();
         final Map<String, Integer> allIns = new HashMap<>();
         final Map<String, Integer> showdownsReached = new HashMap<>();
         final Map<String, Integer> showdownsWon = new HashMap<>();
+
+        // Постфлоп метрики
+        final Map<String, Integer> flopsSeen = new HashMap<>();
+        final Map<String, Integer> wonWhenSawFlop = new HashMap<>();
+        final Map<String, Integer> cbetFlopOpps = new HashMap<>();
+        final Map<String, Integer> cbetFlopMade = new HashMap<>();
+        final Map<String, Integer> facedCbetFlop = new HashMap<>();
+        final Map<String, Integer> foldedCbetFlop = new HashMap<>();
+
+        final Map<String, Integer> flopActionsTotal = new HashMap<>();
+        final Map<String, Integer> flopActionsAggro = new HashMap<>();
+        final Map<String, Integer> turnActionsTotal = new HashMap<>();
+        final Map<String, Integer> turnActionsAggro = new HashMap<>();
+        final Map<String, Integer> riverActionsTotal = new HashMap<>();
+        final Map<String, Integer> riverActionsAggro = new HashMap<>();
+
+        final Map<String, Integer> facedRiverBet = new HashMap<>();
+        final Map<String, Integer> foldedRiverBet = new HashMap<>();
+
         final Map<String, Long> biggestPot = new HashMap<>();
         final Map<String, Integer> bestScore = new HashMap<>();
         final Map<String, String> bestDesc = new HashMap<>();
@@ -520,47 +533,166 @@ public final class SimulationService {
 
         TelemetryTracker(List<BotProfile> profiles) {
             for (BotProfile p : profiles) {
-                names.put(p.id(), p.name());
-                handsPlayed.put(p.id(), 0);
-                handsWon.put(p.id(), 0);
-                vpipHands.put(p.id(), 0);
-                pfrHands.put(p.id(), 0);
-                aggressiveActions.put(p.id(), 0);
-                callActions.put(p.id(), 0);
-                allIns.put(p.id(), 0);
-                showdownsReached.put(p.id(), 0);
-                showdownsWon.put(p.id(), 0);
-                biggestPot.put(p.id(), 0L);
-                bestScore.put(p.id(), -1);
-                bestDesc.put(p.id(), "—");
+                String id = p.id();
+                names.put(id, p.name());
+                handsPlayed.put(id, 0);
+                handsWon.put(id, 0);
+                vpipHands.put(id, 0);
+                pfrHands.put(id, 0);
+                threeBetOpps.put(id, 0);
+                threeBetMade.put(id, 0);
+                aggressiveActions.put(id, 0);
+                callActions.put(id, 0);
+                allIns.put(id, 0);
+                showdownsReached.put(id, 0);
+                showdownsWon.put(id, 0);
+
+                flopsSeen.put(id, 0);
+                wonWhenSawFlop.put(id, 0);
+                cbetFlopOpps.put(id, 0);
+                cbetFlopMade.put(id, 0);
+                facedCbetFlop.put(id, 0);
+                foldedCbetFlop.put(id, 0);
+
+                flopActionsTotal.put(id, 0);
+                flopActionsAggro.put(id, 0);
+                turnActionsTotal.put(id, 0);
+                turnActionsAggro.put(id, 0);
+                riverActionsTotal.put(id, 0);
+                riverActionsAggro.put(id, 0);
+
+                facedRiverBet.put(id, 0);
+                foldedRiverBet.put(id, 0);
+
+                biggestPot.put(id, 0L);
+                bestScore.put(id, -1);
+                bestDesc.put(id, "—");
             }
         }
 
-        void consumeHandEvents(int globalHandNum, List<GameEvent> events, List<String> winners) {
+        void consumeHandEvents(int globalHandNum, long bigBlind, List<GameEvent> events, List<String> winners) {
+            Set<String> participants = new HashSet<>();
+            Set<String> foldedPreflop = new HashSet<>();
             Set<String> vpipThisHand = new HashSet<>();
             Set<String> pfrThisHand = new HashSet<>();
+            Set<String> threeBetOppThisHand = new HashSet<>();
+            Set<String> threeBetMadeThisHand = new HashSet<>();
+
+            Set<String> facedFlopCBetThisHand = new HashSet<>();
+            Set<String> foldedFlopCBetThisHand = new HashSet<>();
+            Set<String> facedRiverBetThisHand = new HashSet<>();
+            Set<String> foldedRiverBetThisHand = new HashSet<>();
+
             Map<String, String> showdownCats = new HashMap<>();
+
+            long highestPreflopBet = bigBlind;
+            int preflopRaiseCount = 0;
+            String preflopAggressor = null;
+
+            boolean sawFlop = false;
+            boolean flopBetOccurred = false;
+            boolean cbetOppRecorded = false;
+            boolean flopCBetActive = false;
+            boolean flopRaisedAfterCBet = false;
+            boolean riverBetActive = false;
             boolean reachedShowdown = false;
 
             for (GameEvent ev : events) {
-                if (ev instanceof GameEvent.PlayerActed pa) {
+                if (ev instanceof GameEvent.HandStarted hs) {
+                    for (String pid : hs.participantIds()) {
+                        participants.add(pid);
+                        handsPlayed.merge(pid, 1, Integer::sum);
+                    }
+                } else if (ev instanceof GameEvent.StreetDealt sd) {
+                    if (sd.phase() == GamePhase.FLOP) {
+                        sawFlop = true;
+                    }
+                } else if (ev instanceof GameEvent.PlayerActed pa) {
+                    String pid = pa.playerId();
+                    ActionType act = pa.action();
+                    boolean isBetOrRaise = act == ActionType.BET || act == ActionType.RAISE
+                            || (act == ActionType.ALL_IN && pa.addedAmount() > 0);
+
                     if (pa.phase() == GamePhase.PRE_FLOP) {
-                        if (pa.action() == ActionType.CALL || pa.action() == ActionType.BET
-                                || pa.action() == ActionType.RAISE || pa.action() == ActionType.ALL_IN) {
-                            vpipThisHand.add(pa.playerId());
+                        if (act == ActionType.FOLD) {
+                            foldedPreflop.add(pid);
                         }
-                        if (pa.action() == ActionType.RAISE || pa.action() == ActionType.BET
-                                || pa.action() == ActionType.ALL_IN) {
-                            pfrThisHand.add(pa.playerId());
+                        if (act == ActionType.CALL || act == ActionType.BET
+                                || act == ActionType.RAISE || act == ActionType.ALL_IN) {
+                            vpipThisHand.add(pid);
+                        }
+                        if (preflopRaiseCount == 1) {
+                            threeBetOppThisHand.add(pid);
+                        }
+                        boolean isPreflopRaise = act == ActionType.RAISE || act == ActionType.BET
+                                || (act == ActionType.ALL_IN && pa.totalStreetBet() > highestPreflopBet);
+                        if (isPreflopRaise) {
+                            pfrThisHand.add(pid);
+                            if (preflopRaiseCount == 1) {
+                                threeBetMadeThisHand.add(pid);
+                            }
+                            preflopRaiseCount++;
+                            preflopAggressor = pid;
+                            highestPreflopBet = Math.max(highestPreflopBet, pa.totalStreetBet());
+                        }
+                    } else if (pa.phase() == GamePhase.FLOP) {
+                        flopActionsTotal.merge(pid, 1, Integer::sum);
+                        if (isBetOrRaise) {
+                            flopActionsAggro.merge(pid, 1, Integer::sum);
+                        }
+
+                        if (!flopBetOccurred && preflopAggressor != null && pid.equals(preflopAggressor) && !cbetOppRecorded) {
+                            cbetOppRecorded = true;
+                            cbetFlopOpps.merge(pid, 1, Integer::sum);
+                            if (isBetOrRaise) {
+                                cbetFlopMade.merge(pid, 1, Integer::sum);
+                                flopCBetActive = true;
+                            }
+                        } else if (flopCBetActive && !flopRaisedAfterCBet && !pid.equals(preflopAggressor)) {
+                            facedFlopCBetThisHand.add(pid);
+                            if (act == ActionType.FOLD) {
+                                foldedFlopCBetThisHand.add(pid);
+                            }
+                            if (act == ActionType.RAISE || (act == ActionType.ALL_IN && pa.addedAmount() > 0)) {
+                                flopRaisedAfterCBet = true;
+                            }
+                        }
+
+                        if (isBetOrRaise) {
+                            flopBetOccurred = true;
+                        }
+                    } else if (pa.phase() == GamePhase.TURN) {
+                        turnActionsTotal.merge(pid, 1, Integer::sum);
+                        if (isBetOrRaise) {
+                            turnActionsAggro.merge(pid, 1, Integer::sum);
+                        }
+                    } else if (pa.phase() == GamePhase.RIVER) {
+                        riverActionsTotal.merge(pid, 1, Integer::sum);
+                        if (isBetOrRaise) {
+                            riverActionsAggro.merge(pid, 1, Integer::sum);
+                        }
+
+                        if (riverBetActive) {
+                            if (act == ActionType.FOLD || act == ActionType.CALL
+                                    || act == ActionType.RAISE || act == ActionType.ALL_IN) {
+                                facedRiverBetThisHand.add(pid);
+                                if (act == ActionType.FOLD) {
+                                    foldedRiverBetThisHand.add(pid);
+                                }
+                            }
+                        }
+                        if (isBetOrRaise) {
+                            riverBetActive = true;
                         }
                     }
-                    if (pa.action() == ActionType.BET || pa.action() == ActionType.RAISE || pa.action() == ActionType.ALL_IN) {
-                        aggressiveActions.merge(pa.playerId(), 1, Integer::sum);
-                    } else if (pa.action() == ActionType.CALL) {
-                        callActions.merge(pa.playerId(), 1, Integer::sum);
+
+                    if (act == ActionType.BET || act == ActionType.RAISE || act == ActionType.ALL_IN) {
+                        aggressiveActions.merge(pid, 1, Integer::sum);
+                    } else if (act == ActionType.CALL) {
+                        callActions.merge(pid, 1, Integer::sum);
                     }
                     if (pa.isAllIn()) {
-                        allIns.merge(pa.playerId(), 1, Integer::sum);
+                        allIns.merge(pid, 1, Integer::sum);
                     }
                 } else if (ev instanceof GameEvent.ShowdownRevealed sr) {
                     reachedShowdown = true;
@@ -575,7 +707,7 @@ public final class SimulationService {
 
                     String catLabel = showdownCats.containsKey(pa.playerId())
                             ? showdownCats.get(pa.playerId())
-                            : "Без вскрытия (фолд)";
+                            : "No Showdown (Fold)";
                     winningCategories.merge(catLabel, 1, Integer::sum);
 
                     recordBigPot(globalHandNum, names.getOrDefault(pa.playerId(), pa.playerId()),
@@ -585,6 +717,24 @@ public final class SimulationService {
 
             for (String pid : vpipThisHand) vpipHands.merge(pid, 1, Integer::sum);
             for (String pid : pfrThisHand) pfrHands.merge(pid, 1, Integer::sum);
+            for (String pid : threeBetOppThisHand) threeBetOpps.merge(pid, 1, Integer::sum);
+            for (String pid : threeBetMadeThisHand) threeBetMade.merge(pid, 1, Integer::sum);
+            for (String pid : facedFlopCBetThisHand) facedCbetFlop.merge(pid, 1, Integer::sum);
+            for (String pid : foldedFlopCBetThisHand) foldedCbetFlop.merge(pid, 1, Integer::sum);
+            for (String pid : facedRiverBetThisHand) facedRiverBet.merge(pid, 1, Integer::sum);
+            for (String pid : foldedRiverBetThisHand) foldedRiverBet.merge(pid, 1, Integer::sum);
+
+            if (sawFlop) {
+                for (String pid : participants) {
+                    if (!foldedPreflop.contains(pid)) {
+                        flopsSeen.merge(pid, 1, Integer::sum);
+                        if (winners.contains(pid)) {
+                            wonWhenSawFlop.merge(pid, 1, Integer::sum);
+                        }
+                    }
+                }
+            }
+
             if (reachedShowdown) {
                 totalShowdowns++;
                 for (String w : winners) {
@@ -623,29 +773,45 @@ public final class SimulationService {
                 double itmPct,
                 double avgPlace
         ) {
-            int hp = handsPlayed.get(p.id());
-            int hw = handsWon.get(p.id());
-            int sdR = showdownsReached.get(p.id());
-            int sdW = showdownsWon.get(p.id());
-            int agg = aggressiveActions.get(p.id());
-            int calls = callActions.get(p.id());
+            String id = p.id();
+            int hp = handsPlayed.get(id);
+            int hw = handsWon.get(id);
+            int sdR = showdownsReached.get(id);
+            int sdW = showdownsWon.get(id);
+            int agg = aggressiveActions.get(id);
+            int calls = callActions.get(id);
 
-            double vpipPct = hp == 0 ? 0.0 : round2((vpipHands.get(p.id()) * 100.0) / hp);
-            double pfrPct = hp == 0 ? 0.0 : round2((pfrHands.get(p.id()) * 100.0) / hp);
+            double vpipPct = pct(vpipHands.get(id), hp);
+            double pfrPct = pct(pfrHands.get(id), hp);
+            double threeBetPct = pct(threeBetMade.get(id), threeBetOpps.get(id));
             double af = calls == 0 ? agg : round2((double) agg / calls);
-            double wtsdPct = hp == 0 ? 0.0 : round2((sdR * 100.0) / hp);
-            double wsdPct = sdR == 0 ? 0.0 : round2((sdW * 100.0) / sdR);
+            double wtsdPct = pct(sdR, hp);
+            double wsdPct = pct(sdW, sdR);
+            double wwsfPct = pct(wonWhenSawFlop.get(id), flopsSeen.get(id));
+            double cbetPct = pct(cbetFlopMade.get(id), cbetFlopOpps.get(id));
+            double foldCbetPct = pct(foldedCbetFlop.get(id), facedCbetFlop.get(id));
+            double flopAfq = pct(flopActionsAggro.get(id), flopActionsTotal.get(id));
+            double turnAfq = pct(turnActionsAggro.get(id), turnActionsTotal.get(id));
+            double riverAfq = pct(riverActionsAggro.get(id), riverActionsTotal.get(id));
+            double foldRiverPct = pct(foldedRiverBet.get(id), facedRiverBet.get(id));
 
             return new BotSimulationStats(
-                    p.id(), p.name(), p.type(),
+                    id, p.name(), p.type(),
                     prevBr, newBr, inv, fin, net,
                     bb100, roi,
                     hp, hw, winPct,
-                    vpipPct, pfrPct, af, wtsdPct, wsdPct,
-                    allIns.get(p.id()), bestDesc.get(p.id()),
+                    vpipPct, pfrPct, threeBetPct, af,
+                    wtsdPct, wsdPct, wwsfPct,
+                    cbetPct, foldCbetPct,
+                    flopAfq, turnAfq, riverAfq, foldRiverPct,
+                    allIns.get(id), bestDesc.get(id),
                     tourneysPlayed, tourneysWon, sngWinPct, itm, itmPct, avgPlace,
-                    biggestPot.get(p.id())
+                    biggestPot.get(id)
             );
+        }
+
+        private static double pct(int num, int den) {
+            return den == 0 ? 0.0 : round2((num * 100.0) / den);
         }
 
         List<CategoryStat> buildCategoryStats() {

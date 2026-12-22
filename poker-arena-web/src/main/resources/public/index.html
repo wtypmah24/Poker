@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <title>Poker AI Arena — Simulator &amp; Analytics</title>
-    <link rel="stylesheet" href="/styles.css?v=3" />
+    <link rel="stylesheet" href="/styles.css?v=4"/>
 </head>
 <body>
 <header class="topbar">
@@ -36,7 +36,7 @@
             <form id="createBotForm" class="form-grid">
                 <label>
                     Bot Name
-                    <input type="text" id="botName" placeholder="e.g. Shark-99" required />
+                    <input type="text" id="botName" placeholder="e.g. Shark-99" required/>
                 </label>
                 <div class="row-2">
                     <label>
@@ -45,22 +45,22 @@
                     </label>
                     <label>
                         Starting Bankroll
-                        <input type="number" id="botBankroll" value="15000" min="0" step="1" required />
+                        <input type="number" id="botBankroll" value="15000" min="0" step="1" required/>
                     </label>
                 </div>
 
                 <div id="customBotParams" class="custom-params hidden">
                     <div class="slider-row">
                         <span>Tightness: <strong id="tightVal">0.55</strong></span>
-                        <input type="range" id="botTightness" min="0.1" max="0.9" step="0.05" value="0.55" />
+                        <input type="range" id="botTightness" min="0.1" max="0.9" step="0.05" value="0.55"/>
                     </div>
                     <div class="slider-row">
                         <span>Aggression: <strong id="aggroVal">0.65</strong></span>
-                        <input type="range" id="botAggression" min="0.1" max="0.9" step="0.05" value="0.65" />
+                        <input type="range" id="botAggression" min="0.1" max="0.9" step="0.05" value="0.65"/>
                     </div>
                     <div class="slider-row">
                         <span>Bluff Frequency: <strong id="bluffVal">0.18</strong></span>
-                        <input type="range" id="botBluff" min="0.0" max="0.6" step="0.02" value="0.18" />
+                        <input type="range" id="botBluff" min="0.0" max="0.6" step="0.02" value="0.18"/>
                     </div>
                 </div>
 
@@ -95,29 +95,29 @@
                     <div class="row-2">
                         <label>
                             Small Blind
-                            <input type="number" id="cashSb" value="10" min="1" step="1" />
+                            <input type="number" id="cashSb" value="10" min="1" step="1"/>
                         </label>
                         <label>
                             Big Blind
-                            <input type="number" id="cashBb" value="20" min="2" step="1" />
+                            <input type="number" id="cashBb" value="20" min="2" step="1"/>
                         </label>
                     </div>
                     <div class="row-2">
                         <label>
                             Table Stack
-                            <input type="number" id="cashStack" value="2000" min="50" step="1" />
+                            <input type="number" id="cashStack" value="2000" min="50" step="1"/>
                         </label>
                         <label>
                             Hands Count
-                            <input type="number" id="cashHands" value="1000" min="10" max="20000" step="1" />
+                            <input type="number" id="cashHands" value="1000" min="10" max="20000" step="1"/>
                         </label>
                     </div>
                     <label class="checkbox-row">
-                        <input type="checkbox" id="cashAutoRebuy" checked />
+                        <input type="checkbox" id="cashAutoRebuy" checked/>
                         <span>Auto-rebuy when stack &lt; 2 BB</span>
                     </label>
                     <label class="checkbox-row">
-                        <input type="checkbox" id="cashUseBankroll" />
+                        <input type="checkbox" id="cashUseBankroll"/>
                         <span>Seat each bot with its full bankroll</span>
                     </label>
                 </div>
@@ -126,11 +126,11 @@
                     <div class="row-2">
                         <label>
                             Buy-in (Entry)
-                            <input type="number" id="sngBuyIn" value="1000" min="10" step="1" />
+                            <input type="number" id="sngBuyIn" value="1000" min="10" step="1"/>
                         </label>
                         <label>
                             Starting Chips
-                            <input type="number" id="sngStack" value="1500" min="100" step="1" />
+                            <input type="number" id="sngStack" value="1500" min="100" step="1"/>
                         </label>
                     </div>
                     <div class="row-2">
@@ -140,22 +140,23 @@
                                 <option value="REGULAR">Regular</option>
                                 <option value="TURBO" selected>Turbo</option>
                                 <option value="HYPER">Hyper-Turbo</option>
+                                <option value="GTO_MATH">GTO_MATH</option>
                             </select>
                         </label>
                         <label>
                             Hands per Level
-                            <input type="number" id="sngHandsPerLevel" value="8" min="1" max="100" step="1" />
+                            <input type="number" id="sngHandsPerLevel" value="8" min="1" max="100" step="1"/>
                         </label>
                     </div>
                     <label>
                         Tournaments Count (1 = single table, &gt;1 = SNG series)
-                        <input type="number" id="sngTourneyCount" value="25" min="1" max="500" step="1" />
+                        <input type="number" id="sngTourneyCount" value="25" min="1" max="500" step="1"/>
                     </label>
                 </div>
 
                 <label>
                     Random Seed (0 = random)
-                    <input type="number" id="simSeed" value="0" step="1" />
+                    <input type="number" id="simSeed" value="0" step="1"/>
                 </label>
 
                 <div id="simError" class="alert-error hidden"></div>
@@ -171,7 +172,8 @@
         <div id="emptyState" class="card empty-state">
             <div class="empty-icon">♦ ♣ ♥ ♠</div>
             <h2>Arena Ready to Launch</h2>
-            <p>Select 2 to 10 bots on the left, configure a Cash table or Sit &amp; Go tournament, and click <strong>"Run Simulation"</strong>.</p>
+            <p>Select 2 to 10 bots on the left, configure a Cash table or Sit &amp; Go tournament, and click <strong>"Run
+                Simulation"</strong>.</p>
         </div>
 
         <div id="resultsPanel" class="results-panel hidden">
@@ -189,6 +191,31 @@
                     </table>
                 </div>
                 <ul id="highlightsList" class="highlights"></ul>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <h2>Postflop HUD &amp; Street-by-Street Analytics</h2>
+                    <span class="badge">3-Bet · WWSF · C-Bet · Street AFq · River Fold</span>
+                </div>
+                <div class="table-wrap">
+                    <table id="postflopHudTable">
+                        <thead>
+                        <tr>
+                            <th>Bot</th>
+                            <th>3-Bet %</th>
+                            <th>WWSF %</th>
+                            <th>Flop C-Bet %</th>
+                            <th>Fold to C-Bet %</th>
+                            <th>Flop AFq</th>
+                            <th>Turn AFq</th>
+                            <th>River AFq</th>
+                            <th>Fold to River %</th>
+                        </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
             </section>
 
             <section class="card">
@@ -253,7 +280,7 @@
             <form id="trainForm" class="form-grid" novalidate>
                 <label>
                     Model Name
-                    <input type="text" id="nnName" value="AlphaHoldem-v1" required />
+                    <input type="text" id="nnName" value="AlphaHoldem-v1" required/>
                 </label>
                 <div class="row-2">
                     <label>
@@ -279,7 +306,9 @@
                         <label>
                             Opponent
                             <select id="nnS1Opp">
-                                <option value="MIXED" selected>Mixed (TAG/BAL/LAG)</option>
+                                <option value="MIXED_PRO" selected>Pro League (GTO_MATH + TAG + LAG)</option>
+                                <option value="GTO_MATH">GTO-Math Bot Only</option>
+                                <option value="MIXED">Mixed (TAG/BAL/LAG)</option>
                                 <option value="TAG">TAG Only</option>
                                 <option value="BALANCED">BALANCED Only</option>
                                 <option value="LAG">LAG Only</option>
@@ -287,11 +316,11 @@
                         </label>
                         <label>
                             Hands (Stage 1)
-                            <input type="number" id="nnS1Hands" value="4000" min="200" max="50000" step="1" />
+                            <input type="number" id="nnS1Hands" value="4000" min="200" max="50000" step="1"/>
                         </label>
                     </div>
                     <label class="checkbox-row">
-                        <input type="checkbox" id="nnWarmup" checked />
+                        <input type="checkbox" id="nnWarmup" checked/>
                         <span>Fast warm-start (first 20% of Stage 1)</span>
                     </label>
                 </div>
@@ -300,29 +329,29 @@
                     <strong style="font-size:12px;">Stage 2: Self-Play League</strong>
                     <label>
                         Hands (Stage 2 — self-play)
-                        <input type="number" id="nnS2Hands" value="6000" min="0" max="100000" step="1" />
+                        <input type="number" id="nnS2Hands" value="6000" min="0" max="100000" step="1"/>
                     </label>
                 </div>
 
                 <div class="row-2">
                     <label>
                         Learning Rate
-                        <input type="number" id="nnLr" value="0.0008" step="0.0001" />
+                        <input type="number" id="nnLr" value="0.0008" step="0.0001"/>
                     </label>
                     <label>
                         Entropy (Exploration)
-                        <input type="number" id="nnEntropy" value="0.015" step="0.005" />
+                        <input type="number" id="nnEntropy" value="0.015" step="0.005"/>
                     </label>
                 </div>
 
                 <div class="row-2">
                     <label>
                         Checkpoint every N hands
-                        <input type="number" id="nnEvalInterval" value="500" min="200" step="1" />
+                        <input type="number" id="nnEvalInterval" value="500" min="200" step="1"/>
                     </label>
                     <label>
                         Hands per Evaluation
-                        <input type="number" id="nnEvalHands" value="200" min="100" step="1" />
+                        <input type="number" id="nnEvalHands" value="200" min="100" step="1"/>
                     </label>
                 </div>
 
@@ -353,7 +382,8 @@
             <div class="progress-track">
                 <div class="progress-fill" id="trainProgressBar" style="width:0%"></div>
             </div>
-            <p class="hint" id="trainProgressText" style="margin-top:8px;">Configure Stage 1 and Stage 2 on the left and click "Start Training". Once finished, the neural bot will be automatically added to the Arena.</p>
+            <p class="hint" id="trainProgressText" style="margin-top:8px;">Configure Stage 1 and Stage 2 on the left and
+                click "Start Training". Once finished, the neural bot will be automatically added to the Arena.</p>
         </section>
 
         <div class="kpi-grid" id="trainKpiGrid"></div>
@@ -383,6 +413,6 @@
     </section>
 </main>
 
-<script src="/app.js?v=3"></script>
+<script src="/app.js?v=4"></script>
 </body>
 </html>

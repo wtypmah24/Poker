@@ -283,9 +283,27 @@ function showSimulation(sim) {
 
     renderKpis(sim);
     renderStandingsTable(sim);
+    renderPostflopHudTable(sim);
     renderCharts(sim);
     renderCategoriesAndBigPots(sim);
     renderHistory();
+}
+
+function renderPostflopHudTable(sim) {
+    const tbody = el("postflopHudTable").querySelector("tbody");
+    tbody.innerHTML = sim.standings.map(s => `
+        <tr>
+            <td><strong>${escapeHtml(s.botName)}</strong> <span class="style-tag">${s.style}</span></td>
+            <td>${s.threeBetPercent ?? 0}%</td>
+            <td><strong>${s.wwsfPercent ?? 0}%</strong></td>
+            <td>${s.cbetFlopPercent ?? 0}%</td>
+            <td>${s.foldToCbetFlopPercent ?? 0}%</td>
+            <td><span class="hud-pill">${s.flopAfqPercent ?? 0}%</span></td>
+            <td><span class="hud-pill">${s.turnAfqPercent ?? 0}%</span></td>
+            <td><span class="hud-pill">${s.riverAfqPercent ?? 0}%</span></td>
+            <td>${s.foldToRiverBetPercent ?? 0}%</td>
+        </tr>
+    `).join("");
 }
 
 function renderKpis(sim) {

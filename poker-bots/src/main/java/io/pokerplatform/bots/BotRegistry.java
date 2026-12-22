@@ -92,7 +92,8 @@ public final class BotRegistry {
             }
             cachedNeuralNetwork = net;
         }
-        return new NeuralPokerBot(id, displayName, net, 0.25f, seed);
+        float temp = net.inputDim >= 46 ? 0.55f : 0.25f;
+        return new NeuralPokerBot(id, displayName, net, temp, seed);
     }
 
     private static ActorCriticNetwork loadBestNeuralNetwork() {
