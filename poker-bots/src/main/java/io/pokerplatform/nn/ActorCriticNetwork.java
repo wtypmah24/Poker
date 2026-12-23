@@ -243,7 +243,17 @@ public final class ActorCriticNetwork {
             float lr,
             float entropyCoef
     ) {
-        return trainInternal(batch, lr, entropyCoef, null, 0f, true);
+        return trainInternal(batch, lr, entropyCoef, null, 0f, true, TrainingModels.OptimizerOptions.defaults());
+    }
+
+    public synchronized LossMetrics trainSupervisedBatch(
+            List<TrainingStep> batch,
+            float lr,
+            float entropyCoef,
+            TrainingModels.OptimizerOptions opts
+    ) {
+        return trainInternal(batch, lr, entropyCoef, null, 0f, true,
+                opts != null ? opts : TrainingModels.OptimizerOptions.defaults());
     }
 
     public synchronized LossMetrics trainActorCriticBatch(
@@ -253,7 +263,19 @@ public final class ActorCriticNetwork {
             ActorCriticNetwork refAnchor,
             float klCoef
     ) {
-        return trainInternal(batch, lr, entropyCoef, refAnchor, klCoef, false);
+        return trainInternal(batch, lr, entropyCoef, refAnchor, klCoef, false, TrainingModels.OptimizerOptions.defaults());
+    }
+
+    public synchronized LossMetrics trainActorCriticBatch(
+            List<TrainingStep> batch,
+            float lr,
+            float entropyCoef,
+            ActorCriticNetwork refAnchor,
+            float klCoef,
+            TrainingModels.OptimizerOptions opts
+    ) {
+        return trainInternal(batch, lr, entropyCoef, refAnchor, klCoef, false,
+                opts != null ? opts : TrainingModels.OptimizerOptions.defaults());
     }
 
     private LossMetrics trainInternal(
@@ -262,7 +284,8 @@ public final class ActorCriticNetwork {
             float entropyCoef,
             ActorCriticNetwork refAnchor,
             float klCoef,
-            boolean supervisedMode
+            boolean supervisedMode,
+            TrainingModels.OptimizerOptions opts
     ) {
         if (batch.isEmpty()) {
             return new LossMetrics(0f, 0f, 0f);
@@ -305,7 +328,7 @@ public final class ActorCriticNetwork {
             // Critic
             float valErr = fp.value() - step.rewardReturn();
             totalValueLoss += 0.5f * valErr * valErr;
-            float dVal = Math.max(-5f, Math.min(5f, valErr));
+            float dVal = Math.clamp(valErr, -5f, 5f);
 
             gbV[0] += dVal;
             float[] dca2 = new float[hidden2];
@@ -318,7 +341,7 @@ public final class ActorCriticNetwork {
             // Actor
             float advantage = supervisedMode
                     ? (act == 0 ? 0.35f : (act == 1 ? 1.5f : 2.0f))
-                    : Math.max(-5f, Math.min(5f, step.rewardReturn() - fp.value()));
+                    : Math.clamp(step.rewardReturn() - fp.value(), -5f, 5f);
             float logP = (float) Math.log(Math.max(1e-7f, probs[act]));
             totalPolicyLoss += -logP * advantage;
 
@@ -361,16 +384,20 @@ public final class ActorCriticNetwork {
         }
 
         float invN = 1.0f / n;
+        float wd = Math.max(0f, opts.weightDecay());
+        float policyWd = Math.max(0f, opts.policyWeightDecay());
+        float actorClip = Math.max(0.1f, opts.actorGradClip());
+        float criticClip = Math.max(0.1f, opts.criticGradClip());
 
-        scaleAndAddDecay(gw1, w1, invN, 1e-4f);
+        scaleAndAddDecay(gw1, w1, invN, wd);
         scale(gb1, invN);
-        scaleAndAddDecay(gw2, w2, invN, 1e-4f);
+        scaleAndAddDecay(gw2, w2, invN, wd);
         scale(gb2, invN);
-        scaleAndAddDecay(gwP, wPolicy, invN, 0.003f);
-        scaleAndAddDecay(gbP, bPolicy, invN, 0.003f);
-        clipGlobalNorm(1.0f, gw1, gb1, gw2, gb2, gwP, gbP);
+        scaleAndAddDecay(gwP, wPolicy, invN, policyWd);
+        scaleAndAddDecay(gbP, bPolicy, invN, policyWd);
+        clipGlobalNorm(actorClip, gw1, gb1, gw2, gb2, gwP, gbP);
 
-        float actorLr = supervisedMode ? lr * 2.0f : lr * 0.25f;
+        float actorLr = supervisedMode ? lr * opts.warmupLrMultiplier() : lr * opts.actorLrScale();
         actorStep++;
         adamUpdate(w1, gw1, mw1, vw1, actorLr, actorStep);
         adamUpdate(b1, gb1, mb1, vb1, actorLr, actorStep);
@@ -379,15 +406,15 @@ public final class ActorCriticNetwork {
         adamUpdate(wPolicy, gwP, mwP, vwP, actorLr, actorStep);
         adamUpdate(bPolicy, gbP, mbP, vbP, actorLr, actorStep);
 
-        scaleAndAddDecay(gcw1, cw1, invN, 1e-4f);
+        scaleAndAddDecay(gcw1, cw1, invN, wd);
         scale(gcb1, invN);
-        scaleAndAddDecay(gcw2, cw2, invN, 1e-4f);
+        scaleAndAddDecay(gcw2, cw2, invN, wd);
         scale(gcb2, invN);
-        scaleAndAddDecay(gwV, wValue, invN, 1e-4f);
+        scaleAndAddDecay(gwV, wValue, invN, wd);
         scale(gbV, invN);
-        clipGlobalNorm(2.0f, gcw1, gcb1, gcw2, gcb2, gwV, gbV);
+        clipGlobalNorm(criticClip, gcw1, gcb1, gcw2, gcb2, gwV, gbV);
 
-        float criticLr = lr * 2.0f;
+        float criticLr = lr * opts.criticLrScale();
         criticStep++;
         adamUpdate(cw1, gcw1, mcw1, vcw1, criticLr, criticStep);
         adamUpdate(cb1, gcb1, mcb1, vcb1, criticLr, criticStep);

@@ -73,6 +73,55 @@ public final class FeatureExtractor {
             "table.in_hand_ratio", "table.active_ratio", "pos.dist_from_btn"
     );
 
+    public static final Map<String, List<String>> FEATURE_GROUPS = buildFeatureGroups();
+
+    private static Map<String, List<String>> buildFeatureGroups() {
+        Map<String, List<String>> groups = new java.util.LinkedHashMap<>();
+        groups.put("phase", List.of("phase.preflop", "phase.flop", "phase.turn", "phase.river"));
+        groups.put("hole", List.of(
+                "hole.hi_rank", "hole.lo_rank", "hole.paired", "hole.suited",
+                "hole.gap", "hole.preflop_strength", "hole.connected"
+        ));
+        groups.put("hand", List.of(
+                "hand.cat_norm", "hand.ge_one_pair", "hand.ge_two_pair", "hand.ge_trips",
+                "hand.ge_straight", "hand.ge_flush", "hand.ge_full_house",
+                "hand.matches_board", "hand.top_pair_or_overpair", "hand.top_pair_good_kicker"
+        ));
+        groups.put("draws", List.of("draw.flush", "draw.straight"));
+        groups.put("board", List.of(
+                "board.size_norm", "board.paired", "board.max_suit_norm",
+                "board.flush_danger", "board.connected"
+        ));
+        groups.put("mc", List.of("mc.equity", "mc.equity_minus_pot_odds", "mc.equity_times_in_hand"));
+        groups.put("pot_stack", List.of(
+                "stack.my_bb", "pot.bb", "bet.to_call_bb", "bet.pot_odds",
+                "stack.spr", "bet.street_contrib_bb", "legal.can_call", "legal.can_aggro",
+                "stack.short_push_fold", "bet.preflop_tier", "context.was_pfa"
+        ));
+        groups.put("table_pos", List.of(
+                "table.in_hand_ratio", "table.active_ratio", "pos.dist_from_btn", "table.is_multiway"
+        ));
+        groups.put("opp_hud", List.of(
+                "opp.avg_vpip", "opp.avg_pfr", "opp.avg_flop_fold", "opp.avg_flop_aggro",
+                "opp.avg_turn_river_fold", "opp.avg_turn_river_aggro", "opp.avg_wtsd", "opp.confidence"
+        ));
+        return java.util.Collections.unmodifiableMap(groups);
+    }
+
+    public static List<String> resolveFeatures(List<String> selectedGroups) {
+        if (selectedGroups == null || selectedGroups.isEmpty()) {
+            return CURRENT_FEATURES;
+        }
+        java.util.LinkedHashSet<String> resolved = new java.util.LinkedHashSet<>();
+        for (String groupId : selectedGroups) {
+            List<String> feats = FEATURE_GROUPS.get(groupId);
+            if (feats != null) {
+                resolved.addAll(feats);
+            }
+        }
+        return resolved.isEmpty() ? CURRENT_FEATURES : List.copyOf(resolved);
+    }
+
     private static final Map<String, Integer> NAME_TO_INDEX = new HashMap<>();
 
     static {
@@ -111,9 +160,9 @@ public final class FeatureExtractor {
         return out;
     }
 
-    public static float[] extract(PlayerView view) {
-        return extract(view, false, 160);
-    }
+//    public static float[] extract(PlayerView view) {
+//        return extract(view, false, 160);
+//    }
 
     public static float[] extract(PlayerView view, boolean wasPreflopAggressor, int mcTrials) {
         float[] f = new float[FEATURE_DIM];
@@ -641,7 +690,7 @@ public final class FeatureExtractor {
             };
             if (gap <= 2 && hi < 12) score += 1.0;
         }
-        return Math.max(0.0, Math.min(1.0, score / 14.0));
+        return Math.clamp(score / 14.0, 0.0, 1.0);
     }
 
     private static boolean hasFlushDraw(List<Card> cards) {

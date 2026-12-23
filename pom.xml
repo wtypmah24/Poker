@@ -17,7 +17,7 @@
         <module>poker-bots</module>
         <module>poker-frontend</module>
         <module>poker-backend</module>
-<!--        <module>poker-arena-web</module>-->
+        <module>poker-arena-web</module>
     </modules>
 
     <properties>

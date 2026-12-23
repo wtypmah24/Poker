@@ -34,7 +34,7 @@ public final class MiniJson {
         } else if (val instanceof Float f) {
             sb.append((Float.isNaN(f) || Float.isInfinite(f)) ? "0" : f.toString());
         } else if (val instanceof Number n) {
-            sb.append(n.toString());
+            sb.append(n);
         } else if (val instanceof Map<?, ?> map) {
             sb.append('{');
             boolean first = true;
@@ -150,6 +150,24 @@ public final class MiniJson {
         List<String> out = new ArrayList<>(list.size());
         for (Object item : list) {
             if (item != null) out.add(String.valueOf(item));
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> obj(Map<String, Object> m, String key) {
+        Object v = m.get(key);
+        if (v instanceof Map<?, ?> sub) return (Map<String, Object>) sub;
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<Map<String, Object>> objList(Map<String, Object> m, String key) {
+        Object v = m.get(key);
+        if (!(v instanceof List<?> list)) return List.of();
+        List<Map<String, Object>> out = new ArrayList<>(list.size());
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> sub) out.add((Map<String, Object>) sub);
         }
         return out;
     }

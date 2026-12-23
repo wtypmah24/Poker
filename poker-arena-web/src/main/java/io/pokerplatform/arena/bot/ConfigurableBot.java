@@ -93,7 +93,13 @@ public final class ConfigurableBot implements PokerBot {
         return decidePostflop(view, legal, roll, callPressure);
     }
 
-    private PlayerAction decidePreflop(PlayerView view, LegalActions legal, double roll, double callPressure, double bb) {
+    private PlayerAction decidePreflop(
+            PlayerView view,
+            LegalActions legal,
+            double roll,
+            double callPressure,
+            double bb
+    ) {
         double strength = evaluatePreflopStrength(view.myHoleCards().get(0), view.myHoleCards().get(1));
         boolean facingRaise = view.currentBet() > bb;
 
@@ -103,7 +109,11 @@ public final class ConfigurableBot implements PokerBot {
 
         if (strength >= raiseThreshold + 0.12) {
             if (legal.canRaise()) {
-                long target = clampLong(Math.round(view.currentBet() * (2.3 + aggression)), legal.minRaise(), legal.maxRaise());
+                long target = clampLong(
+                        Math.round(view.currentBet() * (2.3 + aggression)),
+                        legal.minRaise(),
+                        legal.maxRaise()
+                );
                 return PlayerAction.raise(id, target);
             }
             if (legal.canAllIn() && strength >= 0.88) {
@@ -113,7 +123,11 @@ public final class ConfigurableBot implements PokerBot {
 
         if (strength >= raiseThreshold) {
             if (legal.canRaise() && roll < (0.35 + aggression * 0.55)) {
-                long target = clampLong(Math.round(Math.max(view.currentBet() * 2.2, bb * 2.8)), legal.minRaise(), legal.maxRaise());
+                long target = clampLong(
+                        Math.round(Math.max(view.currentBet() * 2.2, bb * 2.8)),
+                        legal.minRaise(),
+                        legal.maxRaise()
+                );
                 return PlayerAction.raise(id, target);
             }
             return legal.canCall() ? PlayerAction.call(id) : safePassive(legal);
@@ -137,25 +151,43 @@ public final class ConfigurableBot implements PokerBot {
         return legal.canFold() ? PlayerAction.fold(id) : safePassive(legal);
     }
 
-    private PlayerAction decidePostflop(PlayerView view, LegalActions legal, double roll, double callPressure) {
+    private PlayerAction decidePostflop(
+            PlayerView view,
+            LegalActions legal,
+            double roll,
+            double callPressure
+    ) {
         List<Card> combined = new ArrayList<>(2 + view.communityCards().size());
         combined.addAll(view.myHoleCards());
         combined.addAll(view.communityCards());
 
         HandRank rank = HandEvaluator.evaluate(combined);
         double madeStrength = mapHandStrength(rank);
-        boolean hasDraw = view.communityCards().size() < 5 && (hasFlushDraw(combined) || hasStraightDraw(combined));
+        boolean hasDraw =
+                view.communityCards().size() < 5 && (hasFlushDraw(combined) || hasStraightDraw(combined));
         double totalStrength = Math.min(1.0, madeStrength + (hasDraw ? 0.15 : 0.0));
 
         double betThreshold = 0.74 - aggression * 0.30;
 
         if (madeStrength >= 0.84) {
             if (legal.canBet()) {
-                long target = clampLong(Math.round(Math.max(view.totalPot() * (0.55 + aggression * 0.4), legal.minBet())), legal.minBet(), legal.maxBet());
+                long target = clampLong(
+                        Math.round(
+                                Math.max(
+                                        view.totalPot() * (0.55 + aggression * 0.4), legal.minBet()
+                                )
+                        ),
+                        legal.minBet(),
+                        legal.maxBet()
+                );
                 return PlayerAction.bet(id, target);
             }
             if (legal.canRaise()) {
-                long target = clampLong(Math.round(view.currentBet() + view.totalPot() * (0.6 + aggression * 0.45)), legal.minRaise(), legal.maxRaise());
+                long target = clampLong(
+                        Math.round(view.currentBet() + view.totalPot() * (0.6 + aggression * 0.45)),
+                        legal.minRaise(),
+                        legal.maxRaise()
+                );
                 return PlayerAction.raise(id, target);
             }
             return legal.canAllIn() ? PlayerAction.allIn(id) : safePassive(legal);
@@ -163,11 +195,19 @@ public final class ConfigurableBot implements PokerBot {
 
         if (totalStrength >= betThreshold) {
             if (legal.canBet() && roll < (0.35 + aggression * 0.55)) {
-                long target = clampLong(Math.round(Math.max(view.totalPot() * 0.55, legal.minBet())), legal.minBet(), legal.maxBet());
+                long target = clampLong(
+                        Math.round(Math.max(view.totalPot() * 0.55, legal.minBet())),
+                        legal.minBet(),
+                        legal.maxBet()
+                );
                 return PlayerAction.bet(id, target);
             }
             if (legal.canRaise() && madeStrength >= 0.66 && roll < aggression * 0.7) {
-                long target = clampLong(Math.round(view.currentBet() + view.totalPot() * 0.6), legal.minRaise(), legal.maxRaise());
+                long target = clampLong(
+                        Math.round(view.currentBet() + view.totalPot() * 0.6),
+                        legal.minRaise(),
+                        legal.maxRaise()
+                );
                 return PlayerAction.raise(id, target);
             }
             return legal.canCall() ? PlayerAction.call(id) : safePassive(legal);
@@ -175,7 +215,11 @@ public final class ConfigurableBot implements PokerBot {
 
         if (legal.canCheck()) {
             if (legal.canBet() && (hasDraw || roll < bluffFrequency)) {
-                long target = clampLong(Math.round(Math.max(view.totalPot() * 0.45, legal.minBet())), legal.minBet(), legal.maxBet());
+                long target = clampLong(
+                        Math.round(Math.max(view.totalPot() * 0.45, legal.minBet())),
+                        legal.minBet(),
+                        legal.maxBet()
+                );
                 return PlayerAction.bet(id, target);
             }
             return PlayerAction.check(id);
@@ -223,7 +267,7 @@ public final class ConfigurableBot implements PokerBot {
             };
             if (gap <= 2 && hi < 12) score += 1.0;
         }
-        return Math.max(0.0, Math.min(1.0, score / 14.0));
+        return Math.clamp(score / 14.0, 0.0, 1.0);
     }
 
     private static double mapHandStrength(HandRank rank) {
@@ -237,11 +281,11 @@ public final class ConfigurableBot implements PokerBot {
             case THREE_OF_A_KIND -> 0.72;
             case TWO_PAIR -> 0.64;
             case ONE_PAIR -> {
-                int pairVal = rank.primaryRanks().isEmpty() ? 7 : rank.primaryRanks().get(0).value();
+                int pairVal = rank.primaryRanks().isEmpty() ? 7 : rank.primaryRanks().getFirst().value();
                 yield 0.36 + (pairVal / 14.0) * 0.24;
             }
             case HIGH_CARD -> {
-                int highVal = rank.primaryRanks().isEmpty() ? 7 : rank.primaryRanks().get(0).value();
+                int highVal = rank.primaryRanks().isEmpty() ? 7 : rank.primaryRanks().getFirst().value();
                 yield 0.08 + (highVal / 14.0) * 0.16;
             }
         };
@@ -272,7 +316,7 @@ public final class ConfigurableBot implements PokerBot {
     }
 
     private static double clamp01(double v) {
-        return Math.max(0.05, Math.min(0.95, v));
+        return Math.clamp(v, 0.05, 0.95);
     }
 
     private static long clampLong(long v, long min, long max) {

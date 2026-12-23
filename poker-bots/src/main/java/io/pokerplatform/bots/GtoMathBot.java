@@ -322,7 +322,7 @@ public final class GtoMathBot implements PokerBot {
             requiredEquity = Math.min(requiredEquity, potOdds * 0.90);
         }
         if (toCall > pot * 1.1) {
-            requiredEquity = Math.max(requiredEquity, Math.min(0.64, 1.0 - mdf * 0.85));
+            requiredEquity = Math.clamp(1.0 - mdf * 0.85, requiredEquity, 0.64);
         }
 
         if (legal.canCall() && equity >= requiredEquity) {
@@ -521,7 +521,7 @@ public final class GtoMathBot implements PokerBot {
             };
             if (gap <= 2 && hi < 12) score += 1.0;
         }
-        return Math.max(0.0, Math.min(1.0, score / 14.0));
+        return Math.clamp(score / 14.0, 0.0, 1.0);
     }
 
     private static boolean hasFlushDraw(List<Card> cards) {

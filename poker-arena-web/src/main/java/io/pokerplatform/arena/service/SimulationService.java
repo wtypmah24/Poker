@@ -13,9 +13,13 @@ import io.pokerplatform.engine.tournament.BlindStructure;
 import io.pokerplatform.engine.tournament.Payout;
 import io.pokerplatform.engine.tournament.PrizeStructure;
 import io.pokerplatform.engine.view.PlayerView;
+import io.pokerplatform.engine.view.TableSnapshot;
 import io.pokerplatform.nn.ActorCriticNetwork;
+import io.pokerplatform.nn.FeatureExtractor;
 import io.pokerplatform.nn.NeuralPokerBot;
 import io.pokerplatform.nn.OpponentTracker;
+import io.pokerplatform.nn.TrainingModels.DatasetSample;
+import io.pokerplatform.nn.TrainingModels.DatasetSummary;
 
 import java.util.*;
 
@@ -25,6 +29,7 @@ import java.util.*;
  */
 public final class SimulationService {
     private static final int MAX_CHART_POINTS = 60;
+    private static final int MAX_DATASET_SAMPLES = 25_000;
 
     private final ArenaStore store;
 
@@ -75,11 +80,15 @@ public final class SimulationService {
         );
     }
 
-    private SimulationSummary runCashGame(SimulationRequest req, List<BotProfile> profiles, long masterSeed) {
+    private SimulationSummary runCashGame(
+            SimulationRequest req,
+            List<BotProfile> profiles,
+            long masterSeed
+    ) {
         long sb = Math.max(1, req.smallBlind());
         long bb = Math.max(sb, req.bigBlind());
         long defaultStack = Math.max(bb * 2, req.startingStack());
-        int handCount = Math.max(1, Math.min(20000, req.handCount()));
+        int handCount = Math.clamp(req.handCount(), 1, 20000);
         boolean autoRebuy = req.autoRebuy();
         boolean useBotBankroll = req.useBotBankroll();
 
@@ -124,6 +133,8 @@ public final class SimulationService {
 
         int sampleStep = Math.max(1, handCount / MAX_CHART_POINTS);
         int actualHands = 0;
+        String simId = store.nextSimulationId();
+        DatasetCollector collector = new DatasetCollector(profiles);
         long startNs = System.nanoTime();
 
         for (int h = 1; h <= handCount; h++) {
@@ -140,10 +151,12 @@ public final class SimulationService {
                 break;
             }
 
+            Map<String, Long> preHandStacks = currentStacks(engine);
             engine.startHand(rng.nextLong());
             actualHands++;
 
-            playCurrentHand(engine, botMap);
+            List<PendingDecision> decisions = collector.enabled() ? new ArrayList<>() : null;
+            playCurrentHand(engine, botMap, decisions, collector.tracker);
 
             List<String> winners = engine.phase() == GamePhase.HAND_COMPLETE
                     ? engine.getSnapshot().winnerIds()
@@ -152,6 +165,7 @@ public final class SimulationService {
 
             List<GameEvent> handEvents = engine.drainEvents();
             tracker.consumeHandEvents(actualHands, bb, handEvents, winners);
+            collector.finishHand(actualHands, bb, preHandStacks, currentStacks(engine), handEvents, winners, decisions);
             for (PokerBot b : botMap.values()) {
                 if (b instanceof NeuralPokerBot nb) {
                     nb.observeHandEvents(bb, handEvents);
@@ -203,7 +217,7 @@ public final class SimulationService {
 
         List<String> highlights = new ArrayList<>();
         if (!standings.isEmpty()) {
-            BotSimulationStats top = standings.get(0);
+            BotSimulationStats top = standings.getFirst();
             highlights.add("Chip Leader: " + top.botName() + " (" + formatSigned(top.netChips()) + ", " + top.bbPer100() + " BB/100)");
             BotSimulationStats mostWins = standings.stream()
                     .max(Comparator.comparingInt(BotSimulationStats::handsWon))
@@ -213,8 +227,13 @@ public final class SimulationService {
         double sdPct = actualHands == 0 ? 0.0 : round2((tracker.totalShowdowns() * 100.0) / actualHands);
         highlights.add("Hands Played: " + actualHands + " | Reached Showdown: " + tracker.totalShowdowns() + " (" + sdPct + "%)");
 
+        store.saveDataset(
+                collector.buildSummary(simId, "CASH", sb, bb, actualHands, tracker.totalShowdowns(), profiles),
+                collector.samples
+        );
+
         return new SimulationSummary(
-                store.nextSimulationId(),
+                simId,
                 "CASH",
                 System.currentTimeMillis(),
                 elapsedMs,
@@ -240,11 +259,11 @@ public final class SimulationService {
     }
 
     private SimulationSummary runSitAndGo(SimulationRequest req, List<BotProfile> profiles, long masterSeed) {
-        int tourneyCount = Math.max(1, Math.min(500, req.tournamentCount()));
+        int tourneyCount = Math.clamp(req.tournamentCount(), 1, 500);
         long buyIn = Math.max(10, req.buyIn());
         long startingChips = Math.max(100, req.startingStack());
         String speed = (req.blindSpeed() == null || req.blindSpeed().isBlank()) ? "TURBO" : req.blindSpeed().toUpperCase();
-        int handsPerLevel = Math.max(1, Math.min(100, req.handsPerLevel()));
+        int handsPerLevel = Math.clamp(req.handsPerLevel(), 1, 100);
 
         for (BotProfile p : profiles) {
             if (p.bankroll() < buyIn) {
@@ -303,6 +322,8 @@ public final class SimulationService {
 
         int sampleStep = Math.max(1, tourneyCount / MAX_CHART_POINTS);
         int totalHandsPlayed = 0;
+        String simId = store.nextSimulationId();
+        DatasetCollector collector = new DatasetCollector(profiles);
         List<String> highlights = new ArrayList<>();
         long startNs = System.nanoTime();
 
@@ -341,7 +362,8 @@ public final class SimulationService {
                 sngHands++;
                 totalHandsPlayed++;
 
-                playCurrentHand(engine, botMap);
+                List<PendingDecision> decisions = collector.enabled() ? new ArrayList<>() : null;
+                playCurrentHand(engine, botMap, decisions, collector.tracker);
 
                 List<String> winners = engine.phase() == GamePhase.HAND_COMPLETE
                         ? engine.getSnapshot().winnerIds()
@@ -350,6 +372,7 @@ public final class SimulationService {
 
                 List<GameEvent> events = engine.drainEvents();
                 tracker.consumeHandEvents(totalHandsPlayed, currentBb, events, winners);
+                collector.finishHand(totalHandsPlayed, currentBb, preHandStacks, currentStacks(engine), events, winners, decisions);
 
                 for (PokerBot b : botMap.values()) {
                     if (b instanceof NeuralPokerBot nb) {
@@ -382,7 +405,7 @@ public final class SimulationService {
 
             engine.getSnapshot().seats().stream()
                     .filter(s -> !eliminationOrder.contains(s.playerId()))
-                    .sorted(Comparator.comparingLong(s -> s.stack()))
+                    .sorted(Comparator.comparingLong(TableSnapshot.FullSeatSnapshot::stack))
                     .forEach(s -> eliminationOrder.add(s.playerId()));
 
             int n = eliminationOrder.size();
@@ -452,7 +475,7 @@ public final class SimulationService {
             standings.sort(Comparator.comparingDouble(BotSimulationStats::avgFinishPlace));
         } else {
             standings.sort(Comparator.comparingLong(BotSimulationStats::netChips).reversed());
-            BotSimulationStats top = standings.get(0);
+            BotSimulationStats top = standings.getFirst();
             highlights.add("Series Champion: " + top.botName() + " (" + top.tournamentsWon() + "/" + tourneyCount + " wins, ROI: " + top.roiPercent() + "%)");
             highlights.add("Tournaments: " + tourneyCount + ", Buy-in: " + buyIn + ", Prize Pool/SNG: " + totalPrizePool);
             highlights.add("Blind Speed: " + speed + " (every " + handsPerLevel + " hands)");
@@ -464,8 +487,14 @@ public final class SimulationService {
                 .map(p -> new ChartSeries(p.id(), p.name(), p.type(), seriesData.get(p.id())))
                 .toList();
 
+        store.saveDataset(
+                collector.buildSummary(simId, "SNG", initialLevel.smallBlind(), initialLevel.bigBlind(),
+                        totalHandsPlayed, tracker.totalShowdowns(), profiles),
+                collector.samples
+        );
+
         return new SimulationSummary(
-                store.nextSimulationId(),
+                simId,
                 "SNG",
                 System.currentTimeMillis(),
                 elapsedMs,
@@ -531,25 +560,161 @@ public final class SimulationService {
 
     private static List<BigPotEntry> toBigPotEntries(TelemetryTracker tracker) {
         return tracker.buildTopPots().stream()
-                .map(e -> new BigPotEntry(e.handNumber(), e.winnerName(), e.potAmount(), e.handDescription()))
+                .map(e -> new BigPotEntry(
+                        e.handNumber(),
+                        e.winnerName(),
+                        e.potAmount(),
+                        e.handDescription())
+                )
                 .toList();
     }
 
-    private static void playCurrentHand(TableEngine engine, Map<String, PokerBot> botMap) {
+    private record PendingDecision(
+            String playerId,
+            float[] features,
+            boolean[] mask,
+            int actionBucket,
+            String phase
+    ) {
+    }
+
+    private static final class DatasetCollector {
+        final Map<String, BotProfile> profileMap = new HashMap<>();
+        final OpponentTracker tracker = new OpponentTracker();
+        final List<DatasetSample> samples = new ArrayList<>();
+        final Map<String, Integer> phaseCounts = new LinkedHashMap<>();
+        final Map<String, Integer> actionCounts = new LinkedHashMap<>();
+
+        DatasetCollector(List<BotProfile> profiles) {
+            for (BotProfile p : profiles) {
+                profileMap.put(p.id(), p);
+            }
+        }
+
+        boolean enabled() {
+            return samples.size() < MAX_DATASET_SAMPLES;
+        }
+
+        void finishHand(
+                int handNumber,
+                long bigBlind,
+                Map<String, Long> preStacks,
+                Map<String, Long> postStacks,
+                List<GameEvent> events,
+                List<String> winners,
+                List<PendingDecision> decisions
+        ) {
+            tracker.observeHandEvents(bigBlind, events);
+            if (decisions == null || decisions.isEmpty() || !enabled()) {
+                return;
+            }
+            long safeBb = Math.max(1L, bigBlind);
+            boolean reachedShowdown = false;
+            long totalPot = 0L;
+            for (GameEvent ev : events) {
+                if (ev instanceof GameEvent.HandCompleted hc) {
+                    reachedShowdown = hc.reachedShowdown();
+                    totalPot = hc.totalPot();
+                }
+            }
+            double potBb = round2((double) totalPot / safeBb);
+            Set<String> winnerSet = winners != null ? new HashSet<>(winners) : Set.of();
+
+            for (PendingDecision d : decisions) {
+                if (samples.size() >= MAX_DATASET_SAMPLES) break;
+                BotProfile bp = profileMap.get(d.playerId());
+                long delta = postStacks.getOrDefault(d.playerId(), 0L) - preStacks.getOrDefault(d.playerId(), 0L);
+                float reward = Math.clamp((float) ((double) delta / (10.0 * safeBb)), -5.0f, 5.0f);
+                String pName = bp != null ? bp.name() : d.playerId();
+                String pStyle = bp != null ? bp.type() : "UNKNOWN";
+                samples.add(new DatasetSample(
+                        d.features(),
+                        d.mask(),
+                        d.actionBucket(),
+                        reward,
+                        d.playerId(),
+                        pName,
+                        pStyle,
+                        d.phase(),
+                        handNumber,
+                        potBb,
+                        reachedShowdown,
+                        winnerSet.contains(d.playerId())
+                ));
+                phaseCounts.merge(d.phase(), 1, Integer::sum);
+                actionCounts.merge(String.valueOf(d.actionBucket()), 1, Integer::sum);
+            }
+        }
+
+        DatasetSummary buildSummary(
+                String simId,
+                String mode,
+                long sb,
+                long bb,
+                int handsCount,
+                int showdownCount,
+                List<BotProfile> profiles
+        ) {
+            List<String> botNames = profiles.stream().map(BotProfile::name).toList();
+            String label = simId + " · " + mode + " · " + handsCount + "h · " + sb + "/" + bb + " · " + String.join(", ", botNames);
+            return new DatasetSummary(
+                    simId,
+                    label,
+                    mode,
+                    System.currentTimeMillis(),
+                    sb,
+                    bb,
+                    handsCount,
+                    samples.size(),
+                    showdownCount,
+                    botNames,
+                    Map.copyOf(phaseCounts),
+                    Map.copyOf(actionCounts)
+            );
+        }
+    }
+
+    private static void playCurrentHand(
+            TableEngine engine,
+            Map<String, PokerBot> botMap,
+            List<PendingDecision> decisions,
+            OpponentTracker tracker
+    ) {
         int guard = 0;
+        Set<String> preflopRaisers = new HashSet<>();
         while (engine.phase().isBettingPhase() && guard++ < 500) {
             String activeId = engine.activePlayerId();
             if (activeId == null) break;
             PokerBot bot = botMap.get(activeId);
             PlayerView view = engine.getPlayerView(activeId);
+
+            float[] feats = null;
+            boolean[] mask = null;
+            if (decisions != null && decisions.size() < MAX_DATASET_SAMPLES) {
+                OpponentTracker.OpponentSummary oppSummary = tracker.snapshotFor(view, activeId);
+                feats = FeatureExtractor.extract(view, preflopRaisers.contains(activeId), 0, oppSummary);
+                mask = FeatureExtractor.legalActionMask(view, false);
+            }
+
+            PlayerAction applied;
             try {
-                PlayerAction action = bot.decide(view);
-                engine.applyAction(action);
+                applied = bot.decide(view);
+                engine.applyAction(applied);
             } catch (GameException ex) {
                 LegalActions legal = view.legalActions();
-                if (legal.canCheck()) engine.applyAction(PlayerAction.check(activeId));
-                else if (legal.canCall()) engine.applyAction(PlayerAction.call(activeId));
-                else engine.applyAction(PlayerAction.fold(activeId));
+                if (legal.canCheck()) applied = PlayerAction.check(activeId);
+                else if (legal.canCall()) applied = PlayerAction.call(activeId);
+                else applied = PlayerAction.fold(activeId);
+                engine.applyAction(applied);
+            }
+
+            if (decisions != null && feats != null) {
+                int bucket = FeatureExtractor.mapActionToBucket(applied, view);
+                decisions.add(new PendingDecision(activeId, feats, mask, bucket, view.phase().name()));
+            }
+            if (view.phase() == GamePhase.PRE_FLOP && (applied.type() == ActionType.BET
+                    || applied.type() == ActionType.RAISE || applied.type() == ActionType.ALL_IN)) {
+                preflopRaisers.add(activeId);
             }
         }
     }

@@ -4,7 +4,7 @@
     <meta charset="UTF-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <title>Poker AI Arena — Simulator &amp; Analytics</title>
-    <link rel="stylesheet" href="/styles.css?v=5"/>
+    <link rel="stylesheet" href="/styles.css?v=6"/>
 </head>
 <body>
 <header class="topbar">
@@ -295,101 +295,483 @@
 </main>
 
 <!-- PAGE 2: AI LAB (NEURAL NETWORK TRAINING) -->
-<main id="pageAiLab" class="layout hidden">
-    <aside class="sidebar">
+<main id="pageAiLab" class="layout lab-layout hidden">
+    <aside class="sidebar lab-sidebar">
         <section class="card">
             <div class="card-header">
-                <h2>Neural Bot Parameters</h2>
+                <h2>AI Training Studio</h2>
+                <span class="badge">Full Config</span>
             </div>
-            <form id="trainForm" class="form-grid" novalidate>
-                <label>
-                    Model Name
-                    <input type="text" id="nnName" value="AlphaHoldem-v1" required/>
-                </label>
-                <div class="row-2">
-                    <label>
-                        Table Size
-                        <select id="nnTableSize">
-                            <option value="2" selected>Heads-Up (1v1)</option>
-                            <option value="6">6-Max Table</option>
-                        </select>
-                    </label>
-                    <label>
-                        Network Size
-                        <select id="nnArch">
-                            <option value="64,32">Small (64×32)</option>
-                            <option value="128,64" selected>Standard (128×64)</option>
-                            <option value="256,128">Deep (256×128)</option>
-                        </select>
-                    </label>
-                </div>
+            <p class="hint" style="margin-bottom:8px;">Start from a preset, then customize any model, opponent, dataset, or RL parameter.</p>
+            <div id="labPresetsBar" class="preset-bar"></div>
+        </section>
 
-                <div class="custom-params">
-                    <strong style="font-size:12px;">Stage 1: vs Heuristics</strong>
+        <form id="trainForm" class="lab-form" novalidate>
+            <!-- 1. MODEL & ARCHITECTURE -->
+            <section class="card lab-accordion">
+                <button type="button" class="lab-accordion-head open">
+                    <span>1. Model &amp; Architecture</span>
+                    <span class="lab-badge" id="badgeModel">54f · 128×64</span>
+                </button>
+                <div class="lab-accordion-body form-grid">
+                    <label>
+                        Model Name
+                        <input type="text" id="nnName" value="AlphaHoldem-custom" required/>
+                    </label>
+                    <label>
+                        Base Model (Fresh or Fine-Tune)
+                        <select id="nnBaseModel">
+                            <option value="">Train Fresh (Random Init)</option>
+                        </select>
+                    </label>
+                    <p id="nnFineTuneHint" class="hint hidden" style="margin:0;color:#93c5fd;">
+                        Fine-tuning preserves the loaded checkpoint's architecture, features, and action mask.
+                    </p>
                     <div class="row-2">
                         <label>
-                            Opponent
-                            <select id="nnS1Opp">
-                                <option value="MIXED_PRO">Pro League (GTO_MATH + TAG + LAG)</option>
-                                <option value="GTO_MATH">GTO-Math Bot Only</option>
-                                <option value="MIXED">Mixed (TAG/BAL/LAG)</option>
-                                <option value="TAG">TAG Only</option>
-                                <option value="BALANCED">BALANCED Only</option>
-                                <option value="LAG">LAG Only</option>
-                                <option value="ADAPTIVE_LEAGUE" selected>Adaptive League (GTO + Trapper/v2 + Station +
-                                    Nit + Maniac)
-                                </option>
-                            </select>
+                            Table Size (2–9)
+                            <input type="number" id="nnTableSize" value="2" min="2" max="9" step="1"/>
                         </label>
                         <label>
-                            Hands (Stage 1)
-                            <input type="number" id="nnS1Hands" value="4000" min="200" max="50000" step="1"/>
+                            Hidden Presets
+                            <div class="mini-preset-row">
+                                <button type="button" class="mini-btn" data-arch-preset="64,32">64×32</button>
+                                <button type="button" class="mini-btn" data-arch-preset="128,64">128×64</button>
+                                <button type="button" class="mini-btn" data-arch-preset="256,128">256×128</button>
+                            </div>
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label>
+                            Hidden Layer 1
+                            <input type="number" id="nnHidden1" value="128" min="8" max="1024" step="8"/>
+                        </label>
+                        <label>
+                            Hidden Layer 2
+                            <input type="number" id="nnHidden2" value="64" min="8" max="1024" step="8"/>
                         </label>
                     </div>
                     <label class="checkbox-row">
-                        <input type="checkbox" id="nnWarmup" checked/>
-                        <span>Fast warm-start (first 20% of Stage 1)</span>
+                        <input type="checkbox" id="nnDeepAllIn"/>
+                        <span>Allow deep-stack All-In action</span>
                     </label>
+                    <div>
+                        <span class="field-label">Feature Groups</span>
+                        <div id="labFeatureGroups" class="feat-grid"></div>
+                    </div>
                 </div>
+            </section>
 
-                <div class="custom-params">
-                    <strong style="font-size:12px;">Stage 2: Self-Play League</strong>
+            <!-- 2. OPPONENT SELECTION -->
+            <section class="card lab-accordion">
+                <button type="button" class="lab-accordion-head open">
+                    <span>2. Opponent Bots</span>
+                    <span class="lab-badge" id="badgeOpps">ADAPTIVE_LEAGUE</span>
+                </button>
+                <div class="lab-accordion-body form-grid">
                     <label>
-                        Hands (Stage 2 — self-play)
-                        <input type="number" id="nnS2Hands" value="6000" min="0" max="100000" step="1"/>
+                        Selection Mode
+                        <select id="nnOppMode">
+                            <option value="PRESET" selected>Preset League</option>
+                            <option value="CUSTOM">Individual Bot Mix (Weighted)</option>
+                        </select>
                     </label>
+
+                    <div id="nnPresetOppWrap">
+                        <label>
+                            Preset Opponent League
+                            <select id="nnS1Opp">
+                                <option value="ADAPTIVE_LEAGUE" selected>Adaptive League (GTO + Trapper/v2 + Archetypes)</option>
+                                <option value="MIXED_PRO">Pro League (GTO_MATH + TAG + LAG)</option>
+                                <option value="MIXED">Mixed (TAG / BALANCED / LAG)</option>
+                                <option value="GTO_MATH">GTO-Math Bot Only</option>
+                                <option value="TAG">TAG Only</option>
+                                <option value="BALANCED">BALANCED Only</option>
+                                <option value="LAG">LAG Only</option>
+                                <option value="CALLING_STATION">Calling Station Only</option>
+                                <option value="NIT">Nit Only</option>
+                                <option value="MANIAC">Maniac Only</option>
+                                <option value="LIMP_TRAPPER">Limp-Trapper Only</option>
+                                <option value="RANDOM">Random Only</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <div id="nnCustomOppWrap" class="hidden form-grid">
+                        <div class="mini-preset-row">
+                            <button type="button" class="mini-btn" id="oppSelectGtoArch">GTO + Archetypes</button>
+                            <button type="button" class="mini-btn" id="oppSelectBuiltins">All Built-ins</button>
+                            <button type="button" class="mini-btn del" id="oppClearAll">Clear</button>
+                        </div>
+                        <div id="nnCustomOppList" class="opp-picker-list"></div>
+                    </div>
+
+                    <label class="checkbox-row">
+                        <input type="checkbox" id="nnUseCustomEval"/>
+                        <span>Override Evaluation Opponents separately</span>
+                    </label>
+                    <div id="nnCustomEvalWrap" class="hidden">
+                        <div id="nnCustomEvalList" class="opp-picker-list"></div>
+                    </div>
                 </div>
+            </section>
 
-                <div class="row-2">
+            <!-- 3. TRAINING DATA & FILTERS -->
+            <section class="card lab-accordion">
+                <button type="button" class="lab-accordion-head open">
+                    <span>3. Training Data (Logs &amp; Filters)</span>
+                    <span class="lab-badge" id="badgeData">ONLINE_RL</span>
+                </button>
+                <div class="lab-accordion-body form-grid">
                     <label>
-                        Learning Rate
-                        <input type="number" id="nnLr" value="0.0008" step="0.0001"/>
+                        Training Mode
+                        <select id="nnTrainingMode">
+                            <option value="ONLINE_RL" selected>Online RL Only (Simulated Tables)</option>
+                            <option value="OFFLINE_PRETRAIN_THEN_RL">Hybrid: Dataset Pretrain → Online RL</option>
+                            <option value="OFFLINE_ONLY">Offline Dataset Only</option>
+                        </select>
                     </label>
-                    <label>
-                        Entropy (Exploration)
-                        <input type="number" id="nnEntropy" value="0.015" step="0.005"/>
-                    </label>
+
+                    <div id="nnOfflineOpts" class="custom-params hidden">
+                        <label>
+                            Offline Algorithm
+                            <select id="nnOfflineAlgo">
+                                <option value="SUPERVISED_BC" selected>Supervised Behavioral Cloning (BC)</option>
+                                <option value="OFFLINE_AC">Offline Actor-Critic (Reward Weighted)</option>
+                            </select>
+                        </label>
+                        <div class="row-3">
+                            <label>
+                                Epochs
+                                <input type="number" id="nnDatasetEpochs" value="3" min="1" max="50" step="1"/>
+                            </label>
+                            <label>
+                                Batch Size
+                                <input type="number" id="nnDatasetBatchSize" value="64" min="8" max="2048" step="8"/>
+                            </label>
+                            <label>
+                                Offline LR
+                                <input type="number" id="nnDatasetLr" value="0.001" min="0.00001" max="0.2" step="0.0002"/>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="custom-params">
+                        <div class="card-header" style="margin-bottom:4px;">
+                            <span class="field-label" style="margin:0;">Recorded Simulation Logs</span>
+                            <button type="button" class="btn-link" id="refreshDatasetsBtn">Refresh</button>
+                        </div>
+                        <div class="ds-gen-row">
+                            <select id="dsGenMode" style="width:92px;">
+                                <option value="CASH">CASH</option>
+                                <option value="SNG">SNG</option>
+                            </select>
+                            <input type="number" id="dsGenHands" value="300" min="20" max="5000" step="50" style="width:90px;"/>
+                            <button type="button" class="mini-btn" id="generateDatasetBtn">+ Generate Log</button>
+                        </div>
+                        <div id="nnDatasetsList" class="ds-list"></div>
+                    </div>
+
+                    <div class="custom-params">
+                        <span class="field-label">Dataset Filters</span>
+                        <div class="phase-check-row">
+                            <label class="checkbox-row"><input type="checkbox" data-phase-filter="PRE_FLOP" checked/><span>Pre</span></label>
+                            <label class="checkbox-row"><input type="checkbox" data-phase-filter="FLOP" checked/><span>Flop</span></label>
+                            <label class="checkbox-row"><input type="checkbox" data-phase-filter="TURN" checked/><span>Turn</span></label>
+                            <label class="checkbox-row"><input type="checkbox" data-phase-filter="RIVER" checked/><span>River</span></label>
+                        </div>
+                        <div class="row-2">
+                            <label class="checkbox-row">
+                                <input type="checkbox" id="dsFilterShowdown"/>
+                                <span>Showdown Only</span>
+                            </label>
+                            <label class="checkbox-row">
+                                <input type="checkbox" id="dsFilterWinners"/>
+                                <span>Winners Only</span>
+                            </label>
+                        </div>
+                        <label>
+                            Minimum Pot (BB)
+                            <input type="number" id="dsFilterMinPot" value="0" min="0" max="500" step="1"/>
+                        </label>
+                        <div>
+                            <span class="field-label">Filter by Recorded Bot</span>
+                            <div id="dsFilterBots" class="filter-chip-row"></div>
+                        </div>
+                        <div id="dsPreviewBanner" class="ds-preview">Matched: 0 samples across 0 hands</div>
+                    </div>
                 </div>
+            </section>
 
-                <div class="row-2">
-                    <label>
-                        Checkpoint every N hands
-                        <input type="number" id="nnEvalInterval" value="500" min="200" step="1"/>
-                    </label>
-                    <label>
-                        Hands per Evaluation
-                        <input type="number" id="nnEvalHands" value="200" min="100" step="1"/>
-                    </label>
+            <!-- 4. STAGES, TABLE & SCHEDULE -->
+            <section class="card lab-accordion">
+                <button type="button" class="lab-accordion-head">
+                    <span>4. Stages, Table &amp; Schedule</span>
+                    <span class="lab-badge" id="badgeSchedule">10,000h</span>
+                </button>
+                <div class="lab-accordion-body form-grid hidden">
+                    <div id="nnOnlineStagesWrap" class="form-grid">
+                        <div class="row-2">
+                            <label>
+                                Stage 1 Hands
+                                <input type="number" id="nnStage1Hands" value="4000" min="0" max="100000" step="100"/>
+                            </label>
+                            <label>
+                                Stage 2 Self-Play Hands
+                                <input type="number" id="nnStage2Hands" value="6000" min="0" max="200000" step="100"/>
+                            </label>
+                        </div>
+
+                        <div class="custom-params">
+                            <label class="checkbox-row">
+                                <input type="checkbox" id="nnImitationWarmup" checked/>
+                                <span>Supervised Imitation Warmup</span>
+                            </label>
+                            <div id="nnWarmupWrap" class="form-grid">
+                                <label>
+                                    Warmup Teacher Bot
+                                    <select id="nnWarmupTeacher"></select>
+                                </label>
+                                <div class="row-3">
+                                    <label>
+                                        Ratio (0–1)
+                                        <input type="number" id="nnWarmupRatio" value="0.33" min="0.05" max="1" step="0.05"/>
+                                    </label>
+                                    <label>
+                                        Temp
+                                        <input type="number" id="nnWarmupTemp" value="0.70" min="0.1" max="2" step="0.05"/>
+                                    </label>
+                                    <label>
+                                        Batch (h)
+                                        <input type="number" id="nnWarmupBatchHands" value="16" min="1" max="256" step="1"/>
+                                    </label>
+                                </div>
+                                <div class="row-2">
+                                    <label>
+                                        Warmup LR Mult
+                                        <input type="number" id="nnWarmupLrMult" value="2.0" min="0.1" max="10" step="0.1"/>
+                                    </label>
+                                    <label>
+                                        Warmup Entropy
+                                        <input type="number" id="nnWarmupEntCoef" value="0.01" min="0" max="0.5" step="0.005"/>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="custom-params">
+                            <span class="field-label">Self-Play Pool Controls</span>
+                            <div class="row-2">
+                                <label>
+                                    Snapshot Prob (0–1)
+                                    <input type="number" id="nnSelfPlayProb" value="0.40" min="0" max="1" step="0.05"/>
+                                </label>
+                                <label>
+                                    Pool Size
+                                    <input type="number" id="nnSelfPlayPool" value="6" min="1" max="30" step="1"/>
+                                </label>
+                            </div>
+                            <div class="row-2">
+                                <label>
+                                    Snapshot Interval (0=auto)
+                                    <input type="number" id="nnSelfPlayInterval" value="0" min="0" max="50000" step="100"/>
+                                </label>
+                                <label>
+                                    Self-Play Temp
+                                    <input type="number" id="nnSelfPlayTemp" value="0.55" min="0.1" max="2" step="0.05"/>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="row-2">
+                            <label>
+                                Explore Temp Start
+                                <input type="number" id="nnTempStart" value="0.85" min="0.1" max="2.5" step="0.05"/>
+                            </label>
+                            <label>
+                                Explore Temp End
+                                <input type="number" id="nnTempEnd" value="0.50" min="0.1" max="2.5" step="0.05"/>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="row-3">
+                        <label>
+                            Small Blind
+                            <input type="number" id="nnSmallBlind" value="10" min="1" step="1"/>
+                        </label>
+                        <label>
+                            Big Blind
+                            <input type="number" id="nnBigBlind" value="20" min="1" step="1"/>
+                        </label>
+                        <label>
+                            Stack
+                            <input type="number" id="nnStartingStack" value="2000" min="40" step="100"/>
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label>
+                            Hands / Session
+                            <input type="number" id="nnSessionLength" value="150" min="10" max="2000" step="10"/>
+                        </label>
+                        <label>
+                            Train MC Trials (0=off)
+                            <input type="number" id="nnTrainMcTrials" value="64" min="0" max="500" step="8"/>
+                        </label>
+                    </div>
                 </div>
+            </section>
 
+            <!-- 5. OPTIMIZER & REGULARIZATION -->
+            <section class="card lab-accordion">
+                <button type="button" class="lab-accordion-head">
+                    <span>5. Optimizer &amp; Regularization</span>
+                    <span class="lab-badge" id="badgeOptim">lr 0.0008</span>
+                </button>
+                <div class="lab-accordion-body form-grid hidden">
+                    <div class="row-2">
+                        <label>
+                            Learning Rate
+                            <input type="number" id="nnLearningRate" value="0.0008" min="0.00001" max="0.2" step="0.0001"/>
+                        </label>
+                        <label>
+                            LR Decay Factor
+                            <input type="number" id="nnLrDecay" value="0.35" min="0" max="0.95" step="0.05"/>
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label>
+                            Actor LR Scale
+                            <input type="number" id="nnActorLrScale" value="0.25" min="0.05" max="5" step="0.05"/>
+                        </label>
+                        <label>
+                            Critic LR Scale
+                            <input type="number" id="nnCriticLrScale" value="2.0" min="0.1" max="10" step="0.1"/>
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label>
+                            Entropy Coef
+                            <input type="number" id="nnEntropyCoef" value="0.015" min="0" max="0.5" step="0.005"/>
+                        </label>
+                        <label>
+                            Online Batch (hands)
+                            <input type="number" id="nnOnlineBatchHands" value="32" min="1" max="512" step="4"/>
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label class="checkbox-row">
+                            <input type="checkbox" id="nnUseKlAnchor" checked/>
+                            <span>Use KL Anchor</span>
+                        </label>
+                        <label>
+                            KL Coef
+                            <input type="number" id="nnKlCoef" value="0.16" min="0" max="2" step="0.02"/>
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label>
+                            Actor Grad Clip
+                            <input type="number" id="nnActorGradClip" value="1.0" min="0.1" max="20" step="0.1"/>
+                        </label>
+                        <label>
+                            Critic Grad Clip
+                            <input type="number" id="nnCriticGradClip" value="2.0" min="0.1" max="20" step="0.1"/>
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label>
+                            Weight Decay
+                            <input type="number" id="nnWeightDecay" value="0.0001" min="0" max="0.1" step="0.0001"/>
+                        </label>
+                        <label>
+                            Policy Weight Decay
+                            <input type="number" id="nnPolicyWeightDecay" value="0.003" min="0" max="0.1" step="0.0005"/>
+                        </label>
+                    </div>
+                    <div class="row-3">
+                        <label>
+                            Reward Scale (BB)
+                            <input type="number" id="nnRewardScaleBb" value="10" min="1" max="100" step="1"/>
+                        </label>
+                        <label>
+                            Reward Clip
+                            <input type="number" id="nnRewardClip" value="5" min="0.5" max="50" step="0.5"/>
+                        </label>
+                        <label>
+                            Seed (0=auto)
+                            <input type="number" id="nnSeed" value="0" step="1"/>
+                        </label>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 6. EVALUATION & OUTPUT -->
+            <section class="card lab-accordion">
+                <button type="button" class="lab-accordion-head">
+                    <span>6. Evaluation &amp; Output</span>
+                    <span class="lab-badge">Checkpoints</span>
+                </button>
+                <div class="lab-accordion-body form-grid hidden">
+                    <div class="row-3">
+                        <label>
+                            Eval Interval
+                            <input type="number" id="nnEvalInterval" value="500" min="50" step="50"/>
+                        </label>
+                        <label>
+                            Eval Hands
+                            <input type="number" id="nnEvalHands" value="200" min="40" step="40"/>
+                        </label>
+                        <label>
+                            Block Len
+                            <input type="number" id="nnEvalBlockLen" value="40" min="10" step="10"/>
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label>
+                            Eval Temp
+                            <input type="number" id="nnEvalTemp" value="0.55" min="0.1" max="2" step="0.05"/>
+                        </label>
+                        <label>
+                            Eval MC Trials
+                            <input type="number" id="nnEvalMcTrials" value="90" min="0" max="500" step="10"/>
+                        </label>
+                    </div>
+                    <label class="checkbox-row">
+                        <input type="checkbox" id="nnGateByVpip" checked/>
+                        <span>Gate best checkpoint by healthy VPIP range</span>
+                    </label>
+                    <div class="row-2">
+                        <label>
+                            VPIP Min %
+                            <input type="number" id="nnVpipMin" value="12" min="0" max="100" step="1"/>
+                        </label>
+                        <label>
+                            VPIP Max %
+                            <input type="number" id="nnVpipMax" value="32" min="0" max="100" step="1"/>
+                        </label>
+                    </div>
+                    <div class="row-2">
+                        <label class="checkbox-row">
+                            <input type="checkbox" id="nnAutoRegister" checked/>
+                            <span>Auto-register in Arena</span>
+                        </label>
+                        <label>
+                            Starting Bankroll
+                            <input type="number" id="nnRegBankroll" value="15000" min="0" step="1000"/>
+                        </label>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card lab-action-bar">
                 <div id="trainError" class="alert-error hidden"></div>
-
                 <div class="row-2">
                     <button type="submit" id="startTrainBtn" class="btn btn-primary">▶ Start Training</button>
                     <button type="button" id="stopTrainBtn" class="btn btn-secondary" disabled>⏹ Stop</button>
                 </div>
-            </form>
-        </section>
+            </section>
+        </form>
 
         <section class="card">
             <div class="card-header">
@@ -409,15 +791,22 @@
             <div class="progress-track">
                 <div class="progress-fill" id="trainProgressBar" style="width:0%"></div>
             </div>
-            <p class="hint" id="trainProgressText" style="margin-top:8px;">Configure Stage 1 and Stage 2 on the left and
-                click "Start Training". Once finished, the neural bot will be automatically added to the Arena.</p>
+            <p class="hint" id="trainProgressText" style="margin-top:8px;">Pick a preset or customize model architecture, individual opponent bots, gameplay log datasets, and optimizer parameters, then click <strong>Start Training</strong>.</p>
+        </section>
+
+        <section class="card hidden" id="activeRunCard">
+            <div class="card-header">
+                <h2>Active / Last Run Configuration</h2>
+                <span class="badge">Verified Params</span>
+            </div>
+            <div id="activeRunSummary"></div>
         </section>
 
         <div class="kpi-grid" id="trainKpiGrid"></div>
 
         <section class="card">
             <div class="card-header">
-                <h2>Learning Curve: Eval BB/100 vs Heuristics (Duplicate Evaluation)</h2>
+                <h2>Learning Curve: Eval BB/100</h2>
             </div>
             <div class="svg-box tall" id="trainEvalChartWrap"></div>
         </section>
@@ -432,7 +821,7 @@
 
             <section class="card">
                 <div class="card-header">
-                    <h2>Neural Net Action Distribution</h2>
+                    <h2>Action Distribution</h2>
                 </div>
                 <div id="trainActionsDist" class="categories-list"></div>
             </section>
@@ -440,6 +829,7 @@
     </section>
 </main>
 
-<script src="/app.js?v=4"></script>
+<script src="/app.js?v=5"></script>
+<script src="/ai-lab.js?v=1"></script>
 </body>
 </html>

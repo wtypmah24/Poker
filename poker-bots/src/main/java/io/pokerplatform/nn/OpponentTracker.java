@@ -31,8 +31,16 @@ public final class OpponentTracker {
             float avgWtsd,
             float confidence
     ) {
-        public static final OpponentSummary NEUTRAL = new OpponentSummary(
-                0.24f, 0.18f, 0.40f, 0.30f, 0.35f, 0.28f, 0.22f, 0.0f
+        public static final OpponentSummary NEUTRAL =
+                new OpponentSummary(
+                        0.24f,
+                        0.18f,
+                        0.40f,
+                        0.30f,
+                        0.35f,
+                        0.28f,
+                        0.22f,
+                        0.0f
         );
     }
 

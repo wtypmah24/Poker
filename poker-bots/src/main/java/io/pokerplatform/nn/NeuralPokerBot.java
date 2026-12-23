@@ -31,11 +31,23 @@ public final class NeuralPokerBot implements PokerBot {
     private long currentHandNumber = -1;
     private boolean wasPreflopAggressor = false;
 
-    public NeuralPokerBot(String id, String name, ActorCriticNetwork network, float temperature, long seed) {
+    public NeuralPokerBot(
+            String id,
+            String name,
+            ActorCriticNetwork network,
+            float temperature,
+            long seed) {
         this(id, name, network, temperature, 200, seed);
     }
 
-    public NeuralPokerBot(String id, String name, ActorCriticNetwork network, float temperature, int mcTrials, long seed) {
+    public NeuralPokerBot(
+            String id,
+            String name,
+            ActorCriticNetwork network,
+            float temperature,
+            int mcTrials,
+            long seed
+    ) {
         this.id = id;
         this.name = name;
         this.network = network;
@@ -47,9 +59,20 @@ public final class NeuralPokerBot implements PokerBot {
         this.random = new Random(seed);
     }
 
-    @Override public String id() { return id; }
-    @Override public String name() { return name; }
-    @Override public String style() { return "NEURAL"; }
+    @Override
+    public String id() {
+        return id;
+    }
+
+    @Override
+    public String name() {
+        return name;
+    }
+
+    @Override
+    public String style() {
+        return "NEURAL";
+    }
 
     public boolean tracksOpponents() {
         return needsOpponentHud;
@@ -61,9 +84,9 @@ public final class NeuralPokerBot implements PokerBot {
         }
     }
 
-    public void resetOpponentTracker() {
-        opponentTracker.reset();
-    }
+//    public void resetOpponentTracker() {
+//        opponentTracker.reset();
+//    }
 
     public List<OpponentTracker.OpponentRead> getOpponentReads() {
         return opponentTracker.getTrackedReads(id);
@@ -74,9 +97,9 @@ public final class NeuralPokerBot implements PokerBot {
         return decideInternal(view, null);
     }
 
-    public PlayerAction decideAndRecord(PlayerView view, List<DecisionStep> trajectory) {
-        return decideInternal(view, trajectory);
-    }
+//    public PlayerAction decideAndRecord(PlayerView view, List<DecisionStep> trajectory) {
+//        return decideInternal(view, trajectory);
+//    }
 
     private PlayerAction decideInternal(PlayerView view, List<DecisionStep> trajectory) {
         syncHandState(view);
