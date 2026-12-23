@@ -1,6 +1,5 @@
 package io.pokerplatform.arena.bot;
 
-import io.pokerplatform.bots.BotRegistry;
 import io.pokerplatform.bots.PokerBot;
 import io.pokerplatform.engine.card.Card;
 import io.pokerplatform.engine.card.Suit;
@@ -17,8 +16,8 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Настраиваемый бот, использующий только публичный PlayerView.
- * Позволяет создавать пользовательских ботов с заданной тайтовостью, агрессией и частотой блефа.
+ * Configurable heuristic bot operating strictly on the public {@link PlayerView}.
+ * Behavior is parameterized by tightness, aggression, and bluff frequency.
  */
 public final class ConfigurableBot implements PokerBot {
     private final String id;
@@ -42,21 +41,6 @@ public final class ConfigurableBot implements PokerBot {
         this.aggression = clamp01(aggression);
         this.bluffFrequency = clamp01(bluffFrequency);
         this.random = new Random(seed);
-    }
-
-    public static PokerBot instantiate(
-            String id,
-            String name,
-            String type,
-            double tightness,
-            double aggression,
-            double bluffFrequency,
-            long seed
-    ) {
-        if ("CUSTOM".equalsIgnoreCase(type)) {
-            return new ConfigurableBot(id, name, tightness, aggression, bluffFrequency, seed);
-        }
-        return BotRegistry.create(type, id, name, seed);
     }
 
     @Override
@@ -103,7 +87,7 @@ public final class ConfigurableBot implements PokerBot {
         double strength = evaluatePreflopStrength(view.myHoleCards().get(0), view.myHoleCards().get(1));
         boolean facingRaise = view.currentBet() > bb;
 
-        // Чем выше tightness, тем выше порог входа
+        // Higher tightness raises the hand-strength threshold required to enter the pot
         double callThreshold = 0.25 + tightness * 0.42 + (facingRaise ? callPressure * 0.25 : 0.0);
         double raiseThreshold = Math.min(0.92, callThreshold + (0.28 - aggression * 0.16));
 
@@ -166,17 +150,12 @@ public final class ConfigurableBot implements PokerBot {
         boolean hasDraw =
                 view.communityCards().size() < 5 && (hasFlushDraw(combined) || hasStraightDraw(combined));
         double totalStrength = Math.min(1.0, madeStrength + (hasDraw ? 0.15 : 0.0));
-
         double betThreshold = 0.74 - aggression * 0.30;
 
         if (madeStrength >= 0.84) {
             if (legal.canBet()) {
                 long target = clampLong(
-                        Math.round(
-                                Math.max(
-                                        view.totalPot() * (0.55 + aggression * 0.4), legal.minBet()
-                                )
-                        ),
+                        Math.round(Math.max(view.totalPot() * (0.55 + aggression * 0.4), legal.minBet())),
                         legal.minBet(),
                         legal.maxBet()
                 );

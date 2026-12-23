@@ -483,8 +483,15 @@ th {
     letter-spacing: 0.04em;
 }
 
-.pos { color: #4ade80; font-weight: 600; }
-.neg { color: #f87171; font-weight: 600; }
+.pos {
+    color: #4ade80;
+    font-weight: 600;
+}
+
+.neg {
+    color: #f87171;
+    font-weight: 600;
+}
 
 .bar-inline {
     display: inline-flex;
@@ -1066,4 +1073,29 @@ th {
     font-size: 10px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
+}
+
+.hint-compact {
+    margin: 0 0 8px;
+}
+
+.hint-info {
+    margin: 0;
+    color: #93c5fd;
+}
+
+.field-label-inline {
+    margin: 0;
+}
+
+.input-mode-sm {
+    width: 92px;
+}
+
+.input-hands-sm {
+    width: 90px;
+}
+
+.mt-sm {
+    margin-top: 8px;
 }

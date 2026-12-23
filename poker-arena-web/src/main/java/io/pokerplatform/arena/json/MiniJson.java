@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Компактный JSON-парсер и сериализатор без внешних зависимостей.
+ * Lightweight, dependency-free JSON serializer and recursive-descent parser.
  */
 public final class MiniJson {
     private MiniJson() {
@@ -65,7 +65,8 @@ public final class MiniJson {
                 try {
                     writeValue(comps[i].getAccessor().invoke(val), sb);
                 } catch (Exception e) {
-                    throw new RuntimeException("Failed to serialize record component " + comps[i].getName(), e);
+                    throw new IllegalStateException(
+                            "Failed to serialize record component " + comps[i].getName(), e);
                 }
             }
             sb.append('}');
@@ -103,8 +104,7 @@ public final class MiniJson {
         if (json == null || json.isBlank()) {
             return Map.of();
         }
-        Parser p = new Parser(json);
-        Object val = p.readValue();
+        Object val = new Parser(json).readValue();
         if (val instanceof Map<?, ?> m) {
             return (Map<String, Object>) m;
         }
@@ -250,7 +250,7 @@ public final class MiniJson {
                 char c = s.charAt(pos++);
                 if (c == '"') return sb.toString();
                 if (c == '\\') {
-                    if (pos >= s.length()) throw new IllegalArgumentException("Bad escape");
+                    if (pos >= s.length()) throw new IllegalArgumentException("Unterminated escape sequence");
                     char esc = s.charAt(pos++);
                     switch (esc) {
                         case '"', '\\', '/' -> sb.append(esc);
@@ -264,13 +264,13 @@ public final class MiniJson {
                             pos += 4;
                             sb.append((char) Integer.parseInt(hex, 16));
                         }
-                        default -> throw new IllegalArgumentException("Invalid escape \\" + esc);
+                        default -> throw new IllegalArgumentException("Invalid escape sequence \\" + esc);
                     }
                 } else {
                     sb.append(c);
                 }
             }
-            throw new IllegalArgumentException("Unterminated string");
+            throw new IllegalArgumentException("Unterminated string literal");
         }
 
         private Boolean readBoolean() {
@@ -282,7 +282,7 @@ public final class MiniJson {
                 pos += 5;
                 return Boolean.FALSE;
             }
-            throw new IllegalArgumentException("Invalid boolean at pos " + pos);
+            throw new IllegalArgumentException("Invalid boolean literal at pos " + pos);
         }
 
         private Object readNull() {
@@ -290,7 +290,7 @@ public final class MiniJson {
                 pos += 4;
                 return null;
             }
-            throw new IllegalArgumentException("Invalid null at pos " + pos);
+            throw new IllegalArgumentException("Invalid null literal at pos " + pos);
         }
 
         private Number readNumber() {
