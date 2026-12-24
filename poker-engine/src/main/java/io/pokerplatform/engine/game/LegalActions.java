@@ -21,6 +21,21 @@ public record LegalActions(
         boolean isFullRaiseAllowed
 ) {
     public static LegalActions none() {
-        return new LegalActions(false, false, false, 0, 0, false, 0, 0, false, 0, 0, false, 0, false);
+        return new LegalActions(
+                false,
+                false,
+                false,
+                0,
+                0,
+                false,
+                0,
+                0,
+                false,
+                0,
+                0,
+                false,
+                0,
+                false
+        );
     }
 }

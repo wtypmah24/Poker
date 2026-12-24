@@ -79,4 +79,7 @@ public final class LobbyDtos {
             String activeTournamentId
     ) {
     }
+
+    public record TableDeletedPayload(String tableId, String name) {
+    }
 }

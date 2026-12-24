@@ -52,6 +52,7 @@ public final class TableEngine {
     private final List<Card> communityCards = new ArrayList<>(5);
     private final List<ShowdownHand> showdownHands = new ArrayList<>();
     private final List<String> lastWinnerIds = new ArrayList<>();
+    private final Map<String, Long> removedHandContributions = new HashMap<>();
 
     private final List<GameEvent> pendingEvents = new ArrayList<>();
 
@@ -165,6 +166,10 @@ public final class TableEngine {
                 emit(new GameEvent.PlayerActed(nextSeq(), handNumber, phase, playerId, ActionType.FOLD, 0, seat.streetContribution, seat.stack, false, false));
                 replayActions.add(PlayerAction.fold(playerId));
             }
+        }
+
+        if (wasInHand && seat.totalContribution > 0) {
+            removedHandContributions.merge(playerId, seat.totalContribution, Long::sum);
         }
 
         seats[seatIdx] = null;
@@ -302,6 +307,7 @@ public final class TableEngine {
         lastWinnerIds.clear();
         actedThisRound.clear();
         actedSinceLastFullRaise.clear();
+        removedHandContributions.clear();
         currentBet = 0;
         lastFullRaiseSize = config.bigBlind();
 
@@ -732,6 +738,11 @@ public final class TableEngine {
                 secondMax = seat.totalContribution;
             }
         }
+        for (long deadContrib : removedHandContributions.values()) {
+            if (deadContrib > secondMax) {
+                secondMax = Math.min(deadContrib, maxContrib >= 0 ? maxContrib : deadContrib);
+            }
+        }
 
         if (highest != null && maxContrib > secondMax) {
             long excess = maxContrib - secondMax;
@@ -836,6 +847,7 @@ public final class TableEngine {
         phase = GamePhase.HAND_COMPLETE;
 
         emit(new GameEvent.HandCompleted(nextSeq(), handNumber, totalPot, reachedShowdown, winnerIds));
+        removedHandContributions.clear();
 
         for (SeatState seat : seats) {
             if (seat != null && seat.stack == 0 && seat.status != PlayerStatus.ELIMINATED) {
@@ -1003,6 +1015,11 @@ public final class TableEngine {
                 ));
             }
         }
+        for (var dead : removedHandContributions.entrySet()) {
+            if (dead.getValue() > 0) {
+                contribs.add(new PotCalculator.Contribution(dead.getKey(), dead.getValue(), true));
+            }
+        }
         return PotCalculator.calculate(contribs);
     }
 
@@ -1012,6 +1029,9 @@ public final class TableEngine {
             if (seat != null) {
                 sum += seat.totalContribution;
             }
+        }
+        for (long deadContrib : removedHandContributions.values()) {
+            sum += deadContrib;
         }
         return sum;
     }

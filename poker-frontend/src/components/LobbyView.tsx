@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { LobbySnapshot, TournamentSummary } from '../types';
+import { BotSelectOptions } from './BotSelectOptions';
 
 interface LobbyViewProps {
   lobby: LobbySnapshot | null;
   playerId?: string;
   onJoinTable: (tableId: string) => void;
   onWatchTable: (tableId: string) => void;
+  onDeleteTable: (tableId: string) => void;
   onCreateTable: (params: Record<string, unknown>) => void;
   onCreateTournament: (params: Record<string, unknown>) => void;
   onJoinTournament: (tournamentId: string) => void;
@@ -25,6 +27,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   playerId,
   onJoinTable,
   onWatchTable,
+  onDeleteTable,
   onCreateTable,
   onCreateTournament,
   onJoinTournament,
@@ -35,6 +38,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const [tab, setTab] = useState<LobbyTab>('cash');
   const [showCreateTable, setShowCreateTable] = useState(false);
   const [showCreateTournament, setShowCreateTournament] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Create table form state
   const [tName, setTName] = useState("Friday Night Hold'em");
@@ -54,6 +58,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const [trnStack, setTrnStack] = useState(1500);
   const [trnSpeed, setTrnSpeed] = useState('TURBO');
   const [trnBots, setTrnBots] = useState(4);
+  const [trnBotType, setTrnBotType] = useState('MIXED');
 
   const cashTables = lobby?.cashTables ?? [];
   const tournaments = lobby?.tournaments ?? [];
@@ -86,10 +91,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       startingStack: trnStack,
       blindSpeed: trnSpeed,
       botFillCount: trnBots,
-      botType: 'MIXED',
+      botType: trnBotType,
     });
     setShowCreateTournament(false);
     setTab('tournaments');
+  };
+
+  const handleConfirmDelete = (tableId: string) => {
+    onDeleteTable(tableId);
+    setConfirmDeleteId(null);
   };
 
   return (
@@ -149,6 +159,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         <div className="card-grid">
           {cashTables.map((t) => {
             const isFull = t.occupiedSeats >= t.maxSeats;
+            const isConfirming = confirmDeleteId === t.tableId;
             return (
               <article key={t.tableId} className="lobby-card">
                 <div className="lobby-card-head">
@@ -194,7 +205,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   {t.handNumber > 0 && <span className="hand-tag">Hand #{t.handNumber}</span>}
                 </div>
 
-                <div className="lobby-card-actions">
+                <div className="lobby-card-actions wrap">
                   <button
                     className="btn btn-primary btn-sm"
                     disabled={isFull}
@@ -205,6 +216,32 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   <button className="btn btn-ghost btn-sm" onClick={() => onWatchTable(t.tableId)}>
                     Spectate
                   </button>
+                  <div className="card-delete-slot">
+                    {isConfirming ? (
+                      <>
+                        <button
+                          className="btn btn-danger-ghost btn-xs"
+                          onClick={() => handleConfirmDelete(t.tableId)}
+                        >
+                          Confirm Delete
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-xs"
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        className="btn btn-danger-ghost btn-sm"
+                        title={`Delete table "${t.name}"`}
+                        onClick={() => setConfirmDeleteId(t.tableId)}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
                 </div>
               </article>
             );
@@ -336,7 +373,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </div>
           <div className="arena-cta">
             <h3>Live Bot-vs-Bot Showcase</h3>
-            <p>Watch built-in bots battle in real time with hidden information strictly enforced. Spectate any table, click Deal Hand when 2+ players are seated, or take an open seat between hands.</p>
+            <p>
+              Watch built-in bots battle in real time with hidden information strictly enforced. Spectate any table,
+              click Deal Hand when 2+ players are seated, or take an open seat between hands.
+            </p>
             {(() => {
               const demo =
                 cashTables.find((t) => t.name.includes('Arena')) ??
@@ -397,11 +437,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               <label>
                 Bot Style
                 <select value={tBotType} onChange={(e) => setTBotType(e.target.value)}>
-                  <option value="MIXED">Mixed Styles</option>
-                  <option value="BALANCED">Balanced</option>
-                  <option value="TAG">Tight-Aggressive (TAG)</option>
-                  <option value="LAG">Loose-Aggressive (LAG)</option>
-                  <option value="RANDOM">Random Baseline</option>
+                  <BotSelectOptions bots={lobby?.bots} includeMixed />
                 </select>
               </label>
             </div>
@@ -490,6 +526,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 />
               </label>
             </div>
+            <label>
+              Bot Style
+              <select value={trnBotType} onChange={(e) => setTrnBotType(e.target.value)}>
+                <BotSelectOptions bots={lobby?.bots} includeMixed />
+              </select>
+            </label>
             <div className="modal-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setShowCreateTournament(false)}>
                 Cancel

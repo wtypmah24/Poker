@@ -55,8 +55,8 @@ public final class PotCalculator {
             }
             if (potAmount > 0 && !eligible.isEmpty()) {
                 // Merge adjacent pots if they have identical eligible players (optimization & cleaner display)
-                if (!pots.isEmpty() && pots.get(pots.size() - 1).eligiblePlayerIds().equals(eligible)) {
-                    Pot prev = pots.remove(pots.size() - 1);
+                if (!pots.isEmpty() && pots.getLast().eligiblePlayerIds().equals(eligible)) {
+                    Pot prev = pots.removeLast();
                     pots.add(new Pot(prev.amount() + potAmount, eligible));
                 } else {
                     pots.add(new Pot(potAmount, eligible));
@@ -73,7 +73,7 @@ public final class PotCalculator {
             }
         }
         if (extraDead > 0 && !pots.isEmpty()) {
-            Pot last = pots.remove(pots.size() - 1);
+            Pot last = pots.removeLast();
             pots.add(new Pot(last.amount() + extraDead, last.eligiblePlayerIds()));
         }
 

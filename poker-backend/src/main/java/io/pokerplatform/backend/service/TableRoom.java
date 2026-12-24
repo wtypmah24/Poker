@@ -16,6 +16,8 @@ import io.pokerplatform.engine.game.LegalActions;
 import io.pokerplatform.engine.game.PlayerAction;
 import io.pokerplatform.engine.game.TableConfig;
 import io.pokerplatform.engine.game.TableEngine;
+import io.pokerplatform.engine.stats.HudStats;
+import io.pokerplatform.engine.stats.TelemetryTracker;
 import io.pokerplatform.engine.view.HandReplay;
 import io.pokerplatform.engine.view.PlayerView;
 import io.pokerplatform.engine.view.TableSnapshot;
@@ -27,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -70,6 +73,7 @@ public final class TableRoom {
     private final Map<String, String> displayNames = new HashMap<>();
     private final Set<String> spectators = new HashSet<>();
     private final Deque<TableViewDto.ActionLogEntry> actionLogs = new ArrayDeque<>();
+    private final TelemetryTracker telemetry = new TelemetryTracker();
     private final AtomicLong logSeq = new AtomicLong(0);
     private final Random seedRng = new Random();
 
@@ -139,6 +143,7 @@ public final class TableRoom {
             seatIdx = engine.seatPlayerAuto(playerId, displayName, stack, false);
         }
         displayNames.put(playerId, displayName);
+        telemetry.registerPlayer(playerId, displayName);
         spectators.remove(playerId);
         drainAndProcessEvents();
         scheduleNextStepIfNeeded();
@@ -160,6 +165,7 @@ public final class TableRoom {
             }
             bots.put(bot.id(), bot);
             displayNames.put(bot.id(), bot.name());
+            telemetry.registerPlayer(bot.id(), bot.name());
             drainAndProcessEvents();
             scheduleNextStepIfNeeded();
             broadcastState();
@@ -173,6 +179,7 @@ public final class TableRoom {
             engine.seatPlayerAuto(bot.id(), bot.name(), stack, true);
             bots.put(bot.id(), bot);
             displayNames.put(bot.id(), bot.name());
+            telemetry.registerPlayer(bot.id(), bot.name());
             drainAndProcessEvents();
         }
     }
@@ -347,6 +354,31 @@ public final class TableRoom {
         }
     }
 
+    /**
+     * Stops background scheduling and returns all human player and spectator IDs
+     * currently associated with this table so callers can notify them on deletion.
+     */
+    public Set<String> closeAndCollectRecipients() {
+        synchronized (lock) {
+            cancelScheduled();
+            Set<String> recipients = new HashSet<>(spectators);
+            for (var seat : engine.getSnapshot().seats()) {
+                if (!seat.isBot()) {
+                    recipients.add(seat.playerId());
+                }
+            }
+            spectators.clear();
+            bots.clear();
+            return recipients;
+        }
+    }
+
+    public List<HudStats> playerStatsSnapshot() {
+        synchronized (lock) {
+            return buildPlayerStatsLocked();
+        }
+    }
+
     public void onPlayerConnectionChanged(String playerId) {
         synchronized (lock) {
             if (isSeated(playerId) || spectators.contains(playerId)) {
@@ -374,6 +406,7 @@ public final class TableRoom {
             Set<String> onlineIds = sessionManager.onlinePlayerIds();
             TournamentClockInfo clock = tournamentClockSupplier.get();
             List<TableViewDto.ActionLogEntry> logsCopy = new ArrayList<>(actionLogs);
+            List<HudStats> statsCopy = buildPlayerStatsLocked();
             int specCount = spectators.size();
 
             for (String pid : recipients) {
@@ -383,7 +416,7 @@ public final class TableRoom {
                 PlayerView pv = engine.getPlayerView(pid);
                 TableViewDto dto = TableViewDto.from(
                         pv, name, mode, tournamentId, onlineIds, logsCopy, specCount,
-                        clock.level(), clock.nextLevelSeconds(), clock.status()
+                        clock.level(), clock.nextLevelSeconds(), clock.status(), statsCopy
                 );
                 sessionManager.sendToPlayer(pid, WsEnvelope.OutboundMessage.of("TABLE_STATE", dto));
             }
@@ -422,7 +455,8 @@ public final class TableRoom {
                 sessionManager.onlinePlayerIds(),
                 new ArrayList<>(actionLogs),
                 spectators.size(),
-                clock.level(), clock.nextLevelSeconds(), clock.status()
+                clock.level(), clock.nextLevelSeconds(), clock.status(),
+                buildPlayerStatsLocked()
         );
     }
 
@@ -592,6 +626,7 @@ public final class TableRoom {
         }
 
         if (completed) {
+            recordHandTelemetry();
             recordHandHistory();
             if (!eliminatedIds.isEmpty() && onPlayersEliminated != null) {
                 onPlayersEliminated.accept(eliminatedIds);
@@ -600,6 +635,38 @@ public final class TableRoom {
                 onHandFinished.run();
             }
         }
+    }
+
+    private void recordHandTelemetry() {
+        HandReplay replay = engine.lastHandReplay();
+        if (replay == null) {
+            return;
+        }
+        List<String> winners = List.of();
+        for (GameEvent event : replay.events()) {
+            if (event instanceof GameEvent.HandCompleted hc) {
+                winners = hc.winnerIds();
+            }
+        }
+        telemetry.recordWinners(winners);
+        telemetry.consumeHandEvents((int) replay.handNumber(), replay.config().bigBlind(), replay.events(), winners);
+    }
+
+    private List<HudStats> buildPlayerStatsLocked() {
+        Set<String> orderedIds = new LinkedHashSet<>();
+        for (var seat : engine.getSnapshot().seats()) {
+            orderedIds.add(seat.playerId());
+        }
+        for (HudStats s : telemetry.snapshotAll()) {
+            if (s.handsPlayed() > 0) {
+                orderedIds.add(s.playerId());
+            }
+        }
+        List<HudStats> result = new ArrayList<>(orderedIds.size());
+        for (String pid : orderedIds) {
+            result.add(telemetry.statsFor(pid, nameOf(pid)));
+        }
+        return result;
     }
 
     private void recordHandHistory() {

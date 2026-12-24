@@ -39,8 +39,11 @@ RUN apt-get update \
        wget \
     && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd -r poker && useradd -r -g poker poker
-COPY --from=builder /workspace/poker-backend/target/poker-backend-1.0.0-SNAPSHOT.jar /app/app.jar
+RUN groupadd -r poker && useradd -r -g poker poker \
+    && mkdir -p /app/models && chown -R poker:poker /app
+
+COPY --from=builder --chown=poker:poker /workspace/poker-backend/target/poker-backend-1.0.0-SNAPSHOT.jar /app/app.jar
+COPY --chown=poker:poker models/ /app/models/
 
 USER poker
 

@@ -156,6 +156,7 @@ public class PokerPlatformService {
                 }
                 case "GET_LOBBY" -> sessionManager.sendToSession(session, WsEnvelope.OutboundMessage.reply("LOBBY_UPDATE", reqId, buildLobbySnapshot()));
                 case "CREATE_TABLE" -> handleCreateTable(session, player, reqId, payload);
+                case "DELETE_TABLE" -> handleDeleteTable(payload);
                 case "JOIN_TABLE" -> handleJoinTable(session, player, reqId, payload);
                 case "WATCH_TABLE" -> handleWatchTable(session, player, reqId, payload);
                 case "UNWATCH_TABLE" -> handleUnwatchTable(player, payload);
@@ -212,6 +213,33 @@ public class PokerPlatformService {
         } else {
             room.addSpectator(player.playerId());
         }
+    }
+
+    private void handleDeleteTable(JsonNode p) {
+        String tableId = text(p, "tableId");
+        TableRoom room = requireTable(tableId);
+        if (!"CASH".equals(room.mode())) {
+            throw new IllegalStateException("Cannot delete a tournament table directly");
+        }
+        deleteCashTableInternal(room);
+    }
+
+    public void deleteCashTableInternal(TableRoom room) {
+        tableRepository.deleteById(room.tableId());
+        var recipients = room.closeAndCollectRecipients();
+        var deletedPayload = WsEnvelope.OutboundMessage.of(
+                "TABLE_DELETED",
+                new LobbyDtos.TableDeletedPayload(room.tableId(), room.name())
+        );
+        for (String pid : recipients) {
+            var rec = sessionManager.getByPlayerId(pid);
+            if (rec != null && room.tableId().equals(rec.activeTableId())) {
+                rec.setActiveTableId(null);
+            }
+            sessionManager.sendToPlayer(pid, deletedPayload);
+        }
+        broadcastLobby();
+        log.info("Deleted cash table {} ({})", room.tableId(), room.name());
     }
 
     private void handleJoinTable(WebSocketSession session, PlayerSessionManager.PlayerRecord player, String reqId, JsonNode p) {
@@ -362,7 +390,7 @@ public class PokerPlatformService {
 
     private TableRoom createCashTableInternal(String name, long sb, long bb, long stack, int maxSeats, boolean autoStart) {
         String id = "tbl-" + UUID.randomUUID().toString().substring(0, 8);
-        TableConfig cfg = TableConfig.cashGame(id, Math.max(2, Math.min(9, maxSeats)), sb, bb, stack);
+        TableConfig cfg = TableConfig.cashGame(id, Math.clamp(maxSeats, 2, 9), sb, bb, stack);
         TableRoom room = new TableRoom(
                 name, "CASH", null, cfg, autoStart,
                 sessionManager, handHistoryStore, scheduler,
