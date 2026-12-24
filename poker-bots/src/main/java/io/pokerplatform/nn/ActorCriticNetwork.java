@@ -6,11 +6,43 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Decoupled Actor-Critic MLP with self-describing feature metadata (v3 format).
- * Models of any generation (v1, v2, v3, ...) can be loaded and evaluated side by side.
+ * Decoupled Actor-Critic Multi-Layer Perceptron with self-describing feature metadata (v3 format).
+ *
+ * <h2>Architecture</h2>
+ * <ul>
+ *   <li><b>Two Independent MLP Towers:</b> Both the policy network (Actor, {@code outDim = actionDim})
+ *       and value baseline (Critic, {@code outDim = 1}) use a 2-hidden-layer architecture
+ *       ({@code inputDim -> hidden1 -> hidden2 -> outDim}) with LeakyReLU activations
+ *       (negative slope {@value #LEAKY_SLOPE}). Decoupling prevents value-loss gradients from
+ *       destabilizing policy logits. (Legacy v1 checkpoints with {@code sharedCritic = true} remain
+ *       supported for inference.)</li>
+ *   <li><b>Optimization:</b> Uses Adam with decoupled L2 weight decay, separate Actor/Critic learning
+ *       rate scales, global L2 gradient norm clipping, optional entropy regularization, and an
+ *       optional KL-divergence anchor against a reference checkpoint to prevent policy collapse.</li>
+ *   <li><b>Supervised Imitation Mode:</b> Weights actions by rarity ({@value #SUPERVISED_ADV_FOLD} for fold,
+ *       {@value #SUPERVISED_ADV_PASSIVE} for check/call, {@value #SUPERVISED_ADV_AGGRO} for bets/raises)
+ *       so infrequent aggressive actions are not drowned out by common folds.</li>
+ * </ul>
  */
 public final class ActorCriticNetwork {
     private static final float LEAKY_SLOPE = 0.05f;
+    private static final float MIN_TEMPERATURE = 0.1f;
+    private static final float MIN_GRAD_CLIP = 0.1f;
+    private static final int FALLBACK_ACTION = 1;
+
+    private static final float VALUE_ERR_CLIP = 5.0f;
+    private static final float ADVANTAGE_CLIP = 5.0f;
+    private static final float SUPERVISED_ADV_FOLD = 0.35f;
+    private static final float SUPERVISED_ADV_PASSIVE = 1.5f;
+    private static final float SUPERVISED_ADV_AGGRO = 2.0f;
+
+    private static final float LOG_EPS = 1e-7f;
+    private static final float KL_PROB_EPS = 1e-6f;
+    private static final double XAVIER_OUT_SCALE = 0.5;
+
+    private static final float ADAM_BETA1 = 0.9f;
+    private static final float ADAM_BETA2 = 0.999f;
+    private static final float ADAM_EPS = 1e-8f;
 
     public final int inputDim;
     public final int hidden1;
@@ -20,14 +52,8 @@ public final class ActorCriticNetwork {
     public final boolean allowDeepAllIn;
     public final List<String> featureNames;
 
-    private final float[] w1, b1, w2, b2, wPolicy, bPolicy;
-    private final float[] mw1, vw1, mb1, vb1, mw2, vw2, mb2, vb2, mwP, vwP, mbP, vbP;
-
-    private final float[] cw1, cb1, cw2, cb2, wValue, bValue;
-    private final float[] mcw1, vcw1, mcb1, vcb1, mcw2, vcw2, mcb2, vcb2, mwV, vwV, mbV, vbV;
-
-    private int actorStep = 0;
-    private int criticStep = 0;
+    private final MlpTower actor;
+    private final MlpTower critic;
 
     public record ForwardPass(
             float[] x,
@@ -50,7 +76,12 @@ public final class ActorCriticNetwork {
     }
 
     public ActorCriticNetwork(int inputDim, int hidden1, int hidden2, int actionDim, long seed) {
-        this(FeatureExtractor.CURRENT_FEATURES, hidden1, hidden2, actionDim, false, seed);
+        this(
+                FeatureExtractor.CURRENT_FEATURES.subList(
+                        0, Math.clamp(inputDim, 1, FeatureExtractor.CURRENT_FEATURES.size())
+                ),
+                hidden1, hidden2, actionDim, false, seed
+        );
     }
 
     public ActorCriticNetwork(
@@ -69,54 +100,9 @@ public final class ActorCriticNetwork {
         this.sharedCritic = false;
         this.allowDeepAllIn = allowDeepAllIn;
 
-        this.w1 = new float[inputDim * hidden1];
-        this.b1 = new float[hidden1];
-        this.w2 = new float[hidden1 * hidden2];
-        this.b2 = new float[hidden2];
-        this.wPolicy = new float[hidden2 * actionDim];
-        this.bPolicy = new float[actionDim];
-
-        this.cw1 = new float[inputDim * hidden1];
-        this.cb1 = new float[hidden1];
-        this.cw2 = new float[hidden1 * hidden2];
-        this.cb2 = new float[hidden2];
-        this.wValue = new float[hidden2];
-        this.bValue = new float[1];
-
-        this.mw1 = new float[w1.length];
-        this.vw1 = new float[w1.length];
-        this.mb1 = new float[b1.length];
-        this.vb1 = new float[b1.length];
-        this.mw2 = new float[w2.length];
-        this.vw2 = new float[w2.length];
-        this.mb2 = new float[b2.length];
-        this.vb2 = new float[b2.length];
-        this.mwP = new float[wPolicy.length];
-        this.vwP = new float[wPolicy.length];
-        this.mbP = new float[bPolicy.length];
-        this.vbP = new float[bPolicy.length];
-
-        this.mcw1 = new float[cw1.length];
-        this.vcw1 = new float[cw1.length];
-        this.mcb1 = new float[cb1.length];
-        this.vcb1 = new float[cb1.length];
-        this.mcw2 = new float[cw2.length];
-        this.vcw2 = new float[cw2.length];
-        this.mcb2 = new float[cb2.length];
-        this.vcb2 = new float[cb2.length];
-        this.mwV = new float[wValue.length];
-        this.vwV = new float[wValue.length];
-        this.mbV = new float[1];
-        this.vbV = new float[1];
-
         Random rng = new Random(seed);
-        initHe(w1, inputDim, rng);
-        initHe(w2, hidden1, rng);
-        initXavier(wPolicy, hidden2, actionDim, rng);
-
-        initHe(cw1, inputDim, rng);
-        initHe(cw2, hidden1, rng);
-        initXavier(wValue, hidden2, 1, rng);
+        this.actor = new MlpTower(inputDim, hidden1, hidden2, actionDim, rng);
+        this.critic = new MlpTower(inputDim, hidden1, hidden2, 1, rng);
     }
 
     private ActorCriticNetwork(NetworkCodec.Snapshot s) {
@@ -128,45 +114,14 @@ public final class ActorCriticNetwork {
         this.sharedCritic = s.sharedCritic();
         this.allowDeepAllIn = s.allowDeepAllIn();
 
-        this.w1 = s.w1().clone();
-        this.b1 = s.b1().clone();
-        this.w2 = s.w2().clone();
-        this.b2 = s.b2().clone();
-        this.wPolicy = s.wPolicy().clone();
-        this.bPolicy = s.bPolicy().clone();
-
-        this.cw1 = s.cw1().clone();
-        this.cb1 = s.cb1().clone();
-        this.cw2 = s.cw2().clone();
-        this.cb2 = s.cb2().clone();
-        this.wValue = s.wValue().clone();
-        this.bValue = s.bValue().clone();
-
-        this.mw1 = new float[w1.length];
-        this.vw1 = new float[w1.length];
-        this.mb1 = new float[b1.length];
-        this.vb1 = new float[b1.length];
-        this.mw2 = new float[w2.length];
-        this.vw2 = new float[w2.length];
-        this.mb2 = new float[b2.length];
-        this.vb2 = new float[b2.length];
-        this.mwP = new float[wPolicy.length];
-        this.vwP = new float[wPolicy.length];
-        this.mbP = new float[bPolicy.length];
-        this.vbP = new float[bPolicy.length];
-
-        this.mcw1 = new float[cw1.length];
-        this.vcw1 = new float[cw1.length];
-        this.mcb1 = new float[cb1.length];
-        this.vcb1 = new float[cb1.length];
-        this.mcw2 = new float[cw2.length];
-        this.vcw2 = new float[cw2.length];
-        this.mcb2 = new float[cb2.length];
-        this.vcb2 = new float[cb2.length];
-        this.mwV = new float[wValue.length];
-        this.vwV = new float[wValue.length];
-        this.mbV = new float[1];
-        this.vbV = new float[1];
+        this.actor = new MlpTower(
+                inputDim, hidden1, hidden2, actionDim,
+                s.w1(), s.b1(), s.w2(), s.b2(), s.wPolicy(), s.bPolicy()
+        );
+        this.critic = new MlpTower(
+                inputDim, hidden1, hidden2, 1,
+                s.cw1(), s.cb1(), s.cw2(), s.cb2(), s.wValue(), s.bValue()
+        );
     }
 
     public synchronized ActorCriticNetwork copySnapshot() {
@@ -174,43 +129,37 @@ public final class ActorCriticNetwork {
     }
 
     public synchronized ForwardPass forward(float[] x, boolean[] mask, float temperature) {
-        float[] z1 = new float[hidden1];
-        float[] a1 = new float[hidden1];
-        forwardLayer(x, w1, b1, inputDim, hidden1, z1, a1);
-
-        float[] z2 = new float[hidden2];
-        float[] a2 = new float[hidden2];
-        forwardLayer(a1, w2, b2, hidden1, hidden2, z2, a2);
-
-        float[] logits = new float[actionDim];
-        for (int k = 0; k < actionDim; k++) {
-            float sum = bPolicy[k];
-            for (int j = 0; j < hidden2; j++) sum += a2[j] * wPolicy[j * actionDim + k];
-            logits[k] = sum;
-        }
-        float[] probs = maskedSoftmax(logits, mask, Math.max(0.1f, temperature));
+        TowerPass actorPass = actor.forward(x);
+        float[] probs = maskedSoftmax(actorPass.out(), mask, Math.max(MIN_TEMPERATURE, temperature));
 
         float[] cz1 = null, ca1 = null, cz2 = null, ca2 = null;
-        float value = bValue[0];
+        float value;
         if (sharedCritic) {
-            for (int j = 0; j < hidden2; j++) value += a2[j] * wValue[j];
+            value = critic.bOut[0];
+            for (int j = 0; j < hidden2; j++) {
+                value += actorPass.a2()[j] * critic.wOut[j];
+            }
         } else {
-            cz1 = new float[hidden1];
-            ca1 = new float[hidden1];
-            forwardLayer(x, cw1, cb1, inputDim, hidden1, cz1, ca1);
-            cz2 = new float[hidden2];
-            ca2 = new float[hidden2];
-            forwardLayer(ca1, cw2, cb2, hidden1, hidden2, cz2, ca2);
-            for (int j = 0; j < hidden2; j++) value += ca2[j] * wValue[j];
+            TowerPass criticPass = critic.forward(x);
+            cz1 = criticPass.z1();
+            ca1 = criticPass.a1();
+            cz2 = criticPass.z2();
+            ca2 = criticPass.a2();
+            value = criticPass.out()[0];
         }
 
-        return new ForwardPass(x, z1, a1, z2, a2, cz1, ca1, cz2, ca2, probs, value, mask);
+        return new ForwardPass(
+                x,
+                actorPass.z1(), actorPass.a1(), actorPass.z2(), actorPass.a2(),
+                cz1, ca1, cz2, ca2,
+                probs, value, mask
+        );
     }
 
     public static int sampleAction(float[] probs, boolean[] mask, Random rng) {
         double r = rng.nextDouble();
         double acc = 0.0;
-        int lastLegal = 1;
+        int lastLegal = FALLBACK_ACTION;
         for (int i = 0; i < probs.length; i++) {
             if (!mask[i]) continue;
             lastLegal = i;
@@ -223,29 +172,11 @@ public final class ActorCriticNetwork {
     public synchronized LossMetrics trainSupervisedBatch(
             List<TrainingStep> batch,
             float lr,
-            float entropyCoef
-    ) {
-        return trainInternal(batch, lr, entropyCoef, null, 0f, true, TrainingModels.OptimizerOptions.defaults());
-    }
-
-    public synchronized LossMetrics trainSupervisedBatch(
-            List<TrainingStep> batch,
-            float lr,
             float entropyCoef,
             TrainingModels.OptimizerOptions opts
     ) {
         return trainInternal(batch, lr, entropyCoef, null, 0f, true,
                 opts != null ? opts : TrainingModels.OptimizerOptions.defaults());
-    }
-
-    public synchronized LossMetrics trainActorCriticBatch(
-            List<TrainingStep> batch,
-            float lr,
-            float entropyCoef,
-            ActorCriticNetwork refAnchor,
-            float klCoef
-    ) {
-        return trainInternal(batch, lr, entropyCoef, refAnchor, klCoef, false, TrainingModels.OptimizerOptions.defaults());
     }
 
     public synchronized LossMetrics trainActorCriticBatch(
@@ -271,8 +202,8 @@ public final class ActorCriticNetwork {
     private NetworkCodec.Snapshot toSnapshot() {
         return new NetworkCodec.Snapshot(
                 featureNames, hidden1, hidden2, actionDim, sharedCritic, allowDeepAllIn,
-                w1, b1, w2, b2, wPolicy, bPolicy,
-                cw1, cb1, cw2, cb2, wValue, bValue
+                actor.w1, actor.b1, actor.w2, actor.b2, actor.wOut, actor.bOut,
+                critic.w1, critic.b1, critic.w2, critic.b2, critic.wOut, critic.bOut
         );
     }
 
@@ -290,20 +221,8 @@ public final class ActorCriticNetwork {
         }
 
         int n = batch.size();
-
-        float[] gw1 = new float[w1.length];
-        float[] gb1 = new float[b1.length];
-        float[] gw2 = new float[w2.length];
-        float[] gb2 = new float[b2.length];
-        float[] gwP = new float[wPolicy.length];
-        float[] gbP = new float[bPolicy.length];
-
-        float[] gcw1 = new float[cw1.length];
-        float[] gcb1 = new float[cb1.length];
-        float[] gcw2 = new float[cw2.length];
-        float[] gcb2 = new float[cb2.length];
-        float[] gwV = new float[wValue.length];
-        float[] gbV = new float[1];
+        TowerGrad actorGrad = actor.newGradBuffer();
+        TowerGrad criticGrad = critic.newGradBuffer();
 
         float totalPolicyLoss = 0f;
         float totalValueLoss = 0f;
@@ -321,21 +240,21 @@ public final class ActorCriticNetwork {
             // Critic update
             float valErr = fp.value() - step.rewardReturn();
             totalValueLoss += 0.5f * valErr * valErr;
-            float dVal = Math.clamp(valErr, -5f, 5f);
+            float dVal = Math.clamp(valErr, -VALUE_ERR_CLIP, VALUE_ERR_CLIP);
 
-            gbV[0] += dVal;
+            criticGrad.gbOut[0] += dVal;
             float[] dca2 = new float[hidden2];
             for (int j = 0; j < hidden2; j++) {
-                gwV[j] += fp.ca2()[j] * dVal;
-                dca2[j] = wValue[j] * dVal;
+                criticGrad.gwOut[j] += fp.ca2()[j] * dVal;
+                dca2[j] = critic.wOut[j] * dVal;
             }
-            backpropHidden(fp.x(), fp.cz1(), fp.ca1(), fp.cz2(), dca2, cw1, cw2, gcw1, gcb1, gcw2, gcb2);
+            critic.backpropHidden(fp.x(), fp.cz1(), fp.ca1(), fp.cz2(), dca2, criticGrad);
 
             // Actor update
             float advantage = supervisedMode
-                    ? (act == 0 ? 0.35f : (act == 1 ? 1.5f : 2.0f))
-                    : Math.clamp(step.rewardReturn() - fp.value(), -5f, 5f);
-            float logP = (float) Math.log(Math.max(1e-7f, probs[act]));
+                    ? (act == 0 ? SUPERVISED_ADV_FOLD : (act == 1 ? SUPERVISED_ADV_PASSIVE : SUPERVISED_ADV_AGGRO))
+                    : Math.clamp(step.rewardReturn() - fp.value(), -ADVANTAGE_CLIP, ADVANTAGE_CLIP);
+            float logP = (float) Math.log(Math.max(LOG_EPS, probs[act]));
             totalPolicyLoss += -logP * advantage;
 
             float[] refProbs = (refAnchor != null && klCoef > 0f)
@@ -346,72 +265,32 @@ public final class ActorCriticNetwork {
             float[] da2 = new float[hidden2];
             for (int k = 0; k < actionDim; k++) {
                 float dl = dLogits[k];
-                gbP[k] += dl;
+                actorGrad.gbOut[k] += dl;
                 for (int j = 0; j < hidden2; j++) {
-                    gwP[j * actionDim + k] += fp.a2()[j] * dl;
-                    da2[j] += wPolicy[j * actionDim + k] * dl;
+                    actorGrad.gwOut[j * actionDim + k] += fp.a2()[j] * dl;
+                    da2[j] += actor.wOut[j * actionDim + k] * dl;
                 }
             }
-            backpropHidden(fp.x(), fp.z1(), fp.a1(), fp.z2(), da2, w1, w2, gw1, gb1, gw2, gb2);
+            actor.backpropHidden(fp.x(), fp.z1(), fp.a1(), fp.z2(), da2, actorGrad);
         }
 
-        applyActorStep(n, lr, supervisedMode, opts, gw1, gb1, gw2, gb2, gwP, gbP);
-        applyCriticStep(n, lr, opts, gcw1, gcb1, gcw2, gcb2, gwV, gbV);
-
-        return new LossMetrics(totalPolicyLoss / n, totalValueLoss / n, totalEntropy / n);
-    }
-
-    private void applyActorStep(
-            int n, float lr, boolean supervisedMode, TrainingModels.OptimizerOptions opts,
-            float[] gw1, float[] gb1, float[] gw2, float[] gb2, float[] gwP, float[] gbP
-    ) {
         float invN = 1.0f / n;
         float wd = Math.max(0f, opts.weightDecay());
         float policyWd = Math.max(0f, opts.policyWeightDecay());
-        float actorClip = Math.max(0.1f, opts.actorGradClip());
-
-        scaleAndAddDecay(gw1, w1, invN, wd);
-        scale(gb1, invN);
-        scaleAndAddDecay(gw2, w2, invN, wd);
-        scale(gb2, invN);
-        scaleAndAddDecay(gwP, wPolicy, invN, policyWd);
-        scaleAndAddDecay(gbP, bPolicy, invN, policyWd);
-        clipGlobalNorm(actorClip, gw1, gb1, gw2, gb2, gwP, gbP);
 
         float actorLr = supervisedMode ? lr * opts.warmupLrMultiplier() : lr * opts.actorLrScale();
-        actorStep++;
-        adamUpdate(w1, gw1, mw1, vw1, actorLr, actorStep);
-        adamUpdate(b1, gb1, mb1, vb1, actorLr, actorStep);
-        adamUpdate(w2, gw2, mw2, vw2, actorLr, actorStep);
-        adamUpdate(b2, gb2, mb2, vb2, actorLr, actorStep);
-        adamUpdate(wPolicy, gwP, mwP, vwP, actorLr, actorStep);
-        adamUpdate(bPolicy, gbP, mbP, vbP, actorLr, actorStep);
-    }
-
-    private void applyCriticStep(
-            int n, float lr, TrainingModels.OptimizerOptions opts,
-            float[] gcw1, float[] gcb1, float[] gcw2, float[] gcb2, float[] gwV, float[] gbV
-    ) {
-        float invN = 1.0f / n;
-        float wd = Math.max(0f, opts.weightDecay());
-        float criticClip = Math.max(0.1f, opts.criticGradClip());
-
-        scaleAndAddDecay(gcw1, cw1, invN, wd);
-        scale(gcb1, invN);
-        scaleAndAddDecay(gcw2, cw2, invN, wd);
-        scale(gcb2, invN);
-        scaleAndAddDecay(gwV, wValue, invN, wd);
-        scale(gbV, invN);
-        clipGlobalNorm(criticClip, gcw1, gcb1, gcw2, gcb2, gwV, gbV);
+        actor.applyStep(
+                actorGrad, invN, actorLr, wd, policyWd, policyWd,
+                Math.max(MIN_GRAD_CLIP, opts.actorGradClip())
+        );
 
         float criticLr = lr * opts.criticLrScale();
-        criticStep++;
-        adamUpdate(cw1, gcw1, mcw1, vcw1, criticLr, criticStep);
-        adamUpdate(cb1, gcb1, mcb1, vcb1, criticLr, criticStep);
-        adamUpdate(cw2, gcw2, mcw2, vcw2, criticLr, criticStep);
-        adamUpdate(cb2, gcb2, mcb2, vcb2, criticLr, criticStep);
-        adamUpdate(wValue, gwV, mwV, vwV, criticLr, criticStep);
-        adamUpdate(bValue, gbV, mbV, vbV, criticLr, criticStep);
+        critic.applyStep(
+                criticGrad, invN, criticLr, wd, wd, 0f,
+                Math.max(MIN_GRAD_CLIP, opts.criticGradClip())
+        );
+
+        return new LossMetrics(totalPolicyLoss / n, totalValueLoss / n, totalEntropy / n);
     }
 
     private float[] computePolicyLogitGradients(
@@ -424,7 +303,7 @@ public final class ActorCriticNetwork {
             logRatios = new float[actionDim];
             for (int k = 0; k < actionDim; k++) {
                 if (mask[k]) {
-                    logRatios[k] = (float) Math.log(Math.max(1e-6f, probs[k]) / Math.max(1e-6f, refProbs[k]));
+                    logRatios[k] = (float) Math.log(Math.max(KL_PROB_EPS, probs[k]) / Math.max(KL_PROB_EPS, refProbs[k]));
                     klSum += probs[k] * logRatios[k];
                 }
             }
@@ -435,7 +314,7 @@ public final class ActorCriticNetwork {
             if (!mask[k]) continue;
             float target = (k == act) ? 1f : 0f;
             float pgGrad = (probs[k] - target) * advantage;
-            float entGrad = entropyCoef * probs[k] * ((float) Math.log(Math.max(1e-7f, probs[k])) + entropy);
+            float entGrad = entropyCoef * probs[k] * ((float) Math.log(Math.max(LOG_EPS, probs[k])) + entropy);
             float klGrad = (refProbs != null) ? klCoef * probs[k] * (logRatios[k] - klSum) : 0f;
             dLogits[k] = pgGrad + entGrad + klGrad;
         }
@@ -445,14 +324,177 @@ public final class ActorCriticNetwork {
     private float computeEntropy(float[] probs, boolean[] mask) {
         float entropy = 0f;
         for (int k = 0; k < actionDim; k++) {
-            if (mask[k] && probs[k] > 1e-7f) {
+            if (mask[k] && probs[k] > LOG_EPS) {
                 entropy -= probs[k] * (float) Math.log(probs[k]);
             }
         }
         return entropy;
     }
 
-    private void forwardLayer(float[] in, float[] w, float[] b, int inD, int outD, float[] z, float[] a) {
+    private record TowerPass(float[] z1, float[] a1, float[] z2, float[] a2, float[] out) {
+    }
+
+    private record TowerGrad(
+            float[] gw1,
+            float[] gb1,
+            float[] gw2,
+            float[] gb2,
+            float[] gwOut,
+            float[] gbOut
+    ) {
+        TowerGrad(
+                int w1Len,
+                int b1Len,
+                int w2Len,
+                int b2Len,
+                int wOutLen,
+                int bOutLen
+        ) {
+            this(
+                    new float[w1Len],
+                    new float[b1Len],
+                    new float[w2Len],
+                    new float[b2Len],
+                    new float[wOutLen],
+                    new float[bOutLen]
+            );
+        }
+    }
+
+    /**
+     * Reusable 2-hidden-layer MLP tower owning weights, biases, and Adam first/second moments.
+     */
+    private static final class MlpTower {
+        final int inDim, h1, h2, outDim;
+        final float[] w1, b1, w2, b2, wOut, bOut;
+        final float[] mw1, vw1, mb1, vb1, mw2, vw2, mb2, vb2, mwOut, vwOut, mbOut, vbOut;
+        int step = 0;
+
+        MlpTower(int inDim, int h1, int h2, int outDim, Random rng) {
+            this(
+                    inDim, h1, h2, outDim,
+                    new float[inDim * h1], new float[h1],
+                    new float[h1 * h2], new float[h2],
+                    new float[h2 * outDim], new float[outDim]
+            );
+            initHe(w1, inDim, rng);
+            initHe(w2, h1, rng);
+            initXavier(wOut, h2, outDim, rng);
+        }
+
+        MlpTower(
+                int inDim, int h1, int h2, int outDim,
+                float[] w1, float[] b1, float[] w2, float[] b2, float[] wOut, float[] bOut
+        ) {
+            this.inDim = inDim;
+            this.h1 = h1;
+            this.h2 = h2;
+            this.outDim = outDim;
+
+            this.w1 = w1.clone();
+            this.b1 = b1.clone();
+            this.w2 = w2.clone();
+            this.b2 = b2.clone();
+            this.wOut = wOut.clone();
+            this.bOut = bOut.clone();
+
+            this.mw1 = new float[this.w1.length];
+            this.vw1 = new float[this.w1.length];
+            this.mb1 = new float[this.b1.length];
+            this.vb1 = new float[this.b1.length];
+            this.mw2 = new float[this.w2.length];
+            this.vw2 = new float[this.w2.length];
+            this.mb2 = new float[this.b2.length];
+            this.vb2 = new float[this.b2.length];
+            this.mwOut = new float[this.wOut.length];
+            this.vwOut = new float[this.wOut.length];
+            this.mbOut = new float[this.bOut.length];
+            this.vbOut = new float[this.bOut.length];
+        }
+
+        TowerPass forward(float[] x) {
+            float[] z1 = new float[h1];
+            float[] a1 = new float[h1];
+            forwardHiddenLayer(x, w1, b1, inDim, h1, z1, a1);
+
+            float[] z2 = new float[h2];
+            float[] a2 = new float[h2];
+            forwardHiddenLayer(a1, w2, b2, h1, h2, z2, a2);
+
+            float[] out = new float[outDim];
+            for (int k = 0; k < outDim; k++) {
+                float sum = bOut[k];
+                for (int j = 0; j < h2; j++) {
+                    sum += a2[j] * wOut[j * outDim + k];
+                }
+                out[k] = sum;
+            }
+            return new TowerPass(z1, a1, z2, a2, out);
+        }
+
+        TowerGrad newGradBuffer() {
+            return new TowerGrad(w1.length, b1.length, w2.length, b2.length, wOut.length, bOut.length);
+        }
+
+        void backpropHidden(float[] x, float[] z1, float[] a1, float[] z2, float[] da2, TowerGrad g) {
+            float[] dz2 = new float[h2];
+            for (int j = 0; j < h2; j++) {
+                dz2[j] = da2[j] * (z2[j] > 0f ? 1f : LEAKY_SLOPE);
+            }
+            float[] da1 = new float[h1];
+            for (int j = 0; j < h2; j++) {
+                float d2 = dz2[j];
+                g.gb2[j] += d2;
+                for (int i = 0; i < h1; i++) {
+                    g.gw2[i * h2 + j] += a1[i] * d2;
+                    da1[i] += w2[i * h2 + j] * d2;
+                }
+            }
+            float[] dz1 = new float[h1];
+            for (int i = 0; i < h1; i++) {
+                dz1[i] = da1[i] * (z1[i] > 0f ? 1f : LEAKY_SLOPE);
+            }
+            for (int j = 0; j < h1; j++) {
+                float d1 = dz1[j];
+                g.gb1[j] += d1;
+                for (int i = 0; i < inDim; i++) {
+                    g.gw1[i * h1 + j] += x[i] * d1;
+                }
+            }
+        }
+
+        void applyStep(
+                TowerGrad g,
+                float invN,
+                float lr,
+                float hiddenDecay,
+                float outWeightDecay,
+                float outBiasDecay,
+                float maxGradNorm
+        ) {
+            scaleAndAddDecay(g.gw1, w1, invN, hiddenDecay);
+            scale(g.gb1, invN);
+            scaleAndAddDecay(g.gw2, w2, invN, hiddenDecay);
+            scale(g.gb2, invN);
+            scaleAndAddDecay(g.gwOut, wOut, invN, outWeightDecay);
+            if (outBiasDecay > 0f) {
+                scaleAndAddDecay(g.gbOut, bOut, invN, outBiasDecay);
+            } else {
+                scale(g.gbOut, invN);
+            }
+            clipGlobalNorm(maxGradNorm, g.gw1, g.gb1, g.gw2, g.gb2, g.gwOut, g.gbOut);
+
+            step++;
+            adamUpdate(w1, g.gw1, mw1, vw1, lr, step);
+            adamUpdate(b1, g.gb1, mb1, vb1, lr, step);
+            adamUpdate(w2, g.gw2, mw2, vw2, lr, step);
+            adamUpdate(b2, g.gb2, mb2, vb2, lr, step);
+            adamUpdate(wOut, g.gwOut, mwOut, vwOut, lr, step);
+            adamUpdate(bOut, g.gbOut, mbOut, vbOut, lr, step);
+        }
+    }
+
+    private static void forwardHiddenLayer(float[] in, float[] w, float[] b, int inD, int outD, float[] z, float[] a) {
         for (int j = 0; j < outD; j++) {
             float sum = b[j];
             for (int i = 0; i < inD; i++) {
@@ -460,37 +502,6 @@ public final class ActorCriticNetwork {
             }
             z[j] = sum;
             a[j] = sum > 0f ? sum : LEAKY_SLOPE * sum;
-        }
-    }
-
-    private void backpropHidden(
-            float[] x, float[] z1, float[] a1, float[] z2, float[] da2,
-            float[] lw1, float[] lw2,
-            float[] glw1, float[] glb1, float[] glw2, float[] glb2
-    ) {
-        float[] dz2 = new float[hidden2];
-        for (int j = 0; j < hidden2; j++) {
-            dz2[j] = da2[j] * (z2[j] > 0f ? 1f : LEAKY_SLOPE);
-        }
-        float[] da1 = new float[hidden1];
-        for (int j = 0; j < hidden2; j++) {
-            float d2 = dz2[j];
-            glb2[j] += d2;
-            for (int i = 0; i < hidden1; i++) {
-                glw2[i * hidden2 + j] += a1[i] * d2;
-                da1[i] += lw2[i * hidden2 + j] * d2;
-            }
-        }
-        float[] dz1 = new float[hidden1];
-        for (int i = 0; i < hidden1; i++) {
-            dz1[i] = da1[i] * (z1[i] > 0f ? 1f : LEAKY_SLOPE);
-        }
-        for (int j = 0; j < hidden1; j++) {
-            float d1 = dz1[j];
-            glb1[j] += d1;
-            for (int i = 0; i < inputDim; i++) {
-                glw1[i * hidden1 + j] += x[i] * d1;
-            }
         }
     }
 
@@ -505,7 +516,7 @@ public final class ActorCriticNetwork {
         }
         float[] probs = new float[logits.length];
         if (legalCount == 0) {
-            probs[1] = 1f;
+            probs[FALLBACK_ACTION] = 1f;
             return probs;
         }
         double sum = 0.0;
@@ -533,7 +544,7 @@ public final class ActorCriticNetwork {
     }
 
     private static void initXavier(float[] w, int fanIn, int fanOut, Random rng) {
-        double std = Math.sqrt(2.0 / (fanIn + fanOut)) * 0.5;
+        double std = Math.sqrt(2.0 / (fanIn + fanOut)) * XAVIER_OUT_SCALE;
         for (int i = 0; i < w.length; i++) w[i] = (float) (rng.nextGaussian() * std);
     }
 
@@ -556,15 +567,14 @@ public final class ActorCriticNetwork {
     }
 
     private static void adamUpdate(float[] p, float[] g, float[] m, float[] v, float lr, int t) {
-        float b1 = 0.9f, b2 = 0.999f, eps = 1e-8f;
-        float corr1 = 1f - (float) Math.pow(b1, t);
-        float corr2 = 1f - (float) Math.pow(b2, t);
+        float corr1 = 1f - (float) Math.pow(ADAM_BETA1, t);
+        float corr2 = 1f - (float) Math.pow(ADAM_BETA2, t);
         for (int i = 0; i < p.length; i++) {
-            m[i] = b1 * m[i] + (1f - b1) * g[i];
-            v[i] = b2 * v[i] + (1f - b2) * g[i] * g[i];
+            m[i] = ADAM_BETA1 * m[i] + (1f - ADAM_BETA1) * g[i];
+            v[i] = ADAM_BETA2 * v[i] + (1f - ADAM_BETA2) * g[i] * g[i];
             float mHat = m[i] / corr1;
             float vHat = v[i] / corr2;
-            p[i] -= lr * mHat / ((float) Math.sqrt(vHat) + eps);
+            p[i] -= lr * mHat / ((float) Math.sqrt(vHat) + ADAM_EPS);
         }
     }
 }

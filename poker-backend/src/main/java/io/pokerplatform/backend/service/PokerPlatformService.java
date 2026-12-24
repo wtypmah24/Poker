@@ -390,7 +390,7 @@ public class PokerPlatformService {
 
     private TableRoom createCashTableInternal(String name, long sb, long bb, long stack, int maxSeats, boolean autoStart) {
         String id = "tbl-" + UUID.randomUUID().toString().substring(0, 8);
-        TableConfig cfg = TableConfig.cashGame(id, Math.max(2, Math.min(9, maxSeats)), sb, bb, stack);
+        TableConfig cfg = TableConfig.cashGame(id, Math.clamp(maxSeats, 2, 9), sb, bb, stack);
         TableRoom room = new TableRoom(
                 name, "CASH", null, cfg, autoStart,
                 sessionManager, handHistoryStore, scheduler,

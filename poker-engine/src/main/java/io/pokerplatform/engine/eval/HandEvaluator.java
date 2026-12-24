@@ -165,7 +165,7 @@ public final class HandEvaluator {
                     score,
                     ranks,
                     best,
-                    "Flush, " + ranks.get(0).singularName() + " high"
+                    "Flush, " + ranks.getFirst().singularName() + " high"
             );
         }
 
@@ -263,7 +263,7 @@ public final class HandEvaluator {
                 score,
                 ranks,
                 best,
-                ranks.get(0).singularName() + " High"
+                ranks.getFirst().singularName() + " High"
         );
     }
 

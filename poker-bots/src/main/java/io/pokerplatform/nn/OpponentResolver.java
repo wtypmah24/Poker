@@ -61,13 +61,9 @@ final class OpponentResolver {
         String source = spec.source();
         String type = spec.type();
         if ("ARCHETYPE".equals(source)) {
-            return switch (type) {
-                case "CALLING_STATION" -> ArchetypeBots.callingStation(playerId, spec.name(), seed);
-                case "NIT" -> ArchetypeBots.nit(playerId, spec.name(), seed);
-                case "MANIAC" -> ArchetypeBots.maniac(playerId, spec.name(), seed);
-                case "LIMP_TRAPPER" -> ArchetypeBots.limpTrapper(playerId, spec.name(), seed);
-                default -> BotRegistry.create("BALANCED", playerId, spec.name(), seed);
-            };
+            return ArchetypeBots.Archetype.fromName(type)
+                    .map(arch -> ArchetypeBots.create(arch, playerId, spec.name(), seed))
+                    .orElseGet(() -> BotRegistry.create("BALANCED", playerId, spec.name(), seed));
         }
         if ("MODEL".equals(source) && spec.modelFile() != null && !spec.modelFile().isBlank()) {
             try {

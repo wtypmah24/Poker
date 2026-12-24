@@ -12,42 +12,77 @@ import io.pokerplatform.engine.view.PlayerView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Random;
 
 /**
  * Distinct opponent archetypes used to train neural models to exploit diverse player styles.
  */
 public final class ArchetypeBots {
+    public enum Archetype {
+        CALLING_STATION("Calling Station", "Loose passive archetype calling wide."),
+        NIT("Nit", "Ultra-tight archetype playing only premiums."),
+        MANIAC("Maniac", "Hyper-aggressive loose raising archetype."),
+        LIMP_TRAPPER("Limp-Trapper", "Limps wide and slow-plays strong hands.");
+
+        private final String label;
+        private final String description;
+
+        Archetype(String label, String description) {
+            this.label = label;
+            this.description = description;
+        }
+
+        public String label() {
+            return label;
+        }
+
+        public String description() {
+            return description;
+        }
+
+        public static Optional<Archetype> fromName(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return Optional.empty();
+            }
+            try {
+                return Optional.of(Archetype.valueOf(raw.trim().toUpperCase()));
+            } catch (IllegalArgumentException e) {
+                return Optional.empty();
+            }
+        }
+    }
+
     private ArchetypeBots() {
     }
 
+    public static PokerBot create(Archetype type, String id, String name, long seed) {
+        return new ArchetypeImpl(id, name, type, seed);
+    }
+
     public static PokerBot callingStation(String id, String name, long seed) {
-        return new ArchetypeImpl(id, name, Type.CALLING_STATION, seed);
+        return create(Archetype.CALLING_STATION, id, name, seed);
     }
 
     public static PokerBot nit(String id, String name, long seed) {
-        return new ArchetypeImpl(id, name, Type.NIT, seed);
+        return create(Archetype.NIT, id, name, seed);
     }
 
     public static PokerBot maniac(String id, String name, long seed) {
-        return new ArchetypeImpl(id, name, Type.MANIAC, seed);
+        return create(Archetype.MANIAC, id, name, seed);
     }
 
     public static PokerBot limpTrapper(String id, String name, long seed) {
-        return new ArchetypeImpl(id, name, Type.LIMP_TRAPPER, seed);
-    }
-
-    private enum Type {
-        CALLING_STATION, NIT, MANIAC, LIMP_TRAPPER
+        return create(Archetype.LIMP_TRAPPER, id, name, seed);
     }
 
     private record ArchetypeImpl(
             String id,
             String name,
-            Type type,
+            Archetype type,
             Random rng
     ) implements PokerBot {
-        ArchetypeImpl(String id, String name, Type type, long seed) {
+        ArchetypeImpl(String id, String name, Archetype type, long seed) {
             this(id, name, type, new Random(seed));
         }
 
@@ -167,7 +202,6 @@ public final class ArchetypeBots {
         private PlayerAction decideLimpTrapperPostflop(
                 PlayerView view, LegalActions legal, HandCategory cat, boolean onFlop, double roll, long pot
         ) {
-            // Folds air on the flop (~70%), check-calls strong hands, and bets big on turn/river
             boolean strongMade = cat.ordinal() >= HandCategory.TWO_PAIR.ordinal();
             if (onFlop) {
                 if (legal.canCheck()) {

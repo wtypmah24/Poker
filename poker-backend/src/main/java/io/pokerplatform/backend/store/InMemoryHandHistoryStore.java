@@ -30,7 +30,7 @@ public class InMemoryHandHistoryStore implements HandHistoryStore {
         if (deque == null) {
             return List.of();
         }
-        int capped = Math.max(1, Math.min(limit, MAX_HANDS_PER_TABLE));
+        int capped = Math.clamp(limit, 1, MAX_HANDS_PER_TABLE);
         List<HandHistoryDtos.HandSummary> out = new ArrayList<>();
         for (HandHistoryDtos.StoredHand hand : deque) {
             out.add(hand.summary());

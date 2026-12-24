@@ -106,7 +106,7 @@ public final class TournamentRoom {
         this.name = name;
         this.type = type.toUpperCase();
         this.maxPlayers = Math.max(2, maxPlayers);
-        this.playersPerTable = Math.max(2, Math.min(playersPerTable, 9));
+        this.playersPerTable = Math.clamp(playersPerTable, 2, 9);
         this.startingStack = Math.max(200, startingStack);
         this.blindSpeed = blindSpeed == null ? "TURBO" : blindSpeed.toUpperCase();
         this.blindStructure = BlindStructure.fromSpeed(this.blindSpeed);
@@ -118,10 +118,21 @@ public final class TournamentRoom {
         this.payouts = PrizeStructure.calculate(this.maxPlayers, this.maxPlayers * this.startingStack);
     }
 
-    public String tournamentId() { return tournamentId; }
-    public String name() { return name; }
-    public String type() { return type; }
-    public Status status() { return status; }
+    public String tournamentId() {
+        return tournamentId;
+    }
+
+    public String name() {
+        return name;
+    }
+
+    public String type() {
+        return type;
+    }
+
+    public Status status() {
+        return status;
+    }
 
     public List<String> tableIds() {
         synchronized (lock) {
@@ -183,11 +194,16 @@ public final class TournamentRoom {
                 return;
             }
             int remaining = maxPlayers - entries.size();
-            int toAdd = Math.min(remaining, Math.max(0, count));
+            int toAdd = Math.clamp(count, 0, remaining);
             for (int i = 0; i < toAdd; i++) {
                 String botId = "tbot-" + tournamentId.substring(0, Math.min(6, tournamentId.length())) + "-" + entries.size() + "-" + Long.toHexString(rng.nextInt() & 0xFFFF);
                 String chosenType = (botType == null || botType.equalsIgnoreCase("MIXED"))
-                        ? switch (i % 4) { case 0 -> "TAG"; case 1 -> "LAG"; case 2 -> "BALANCED"; default -> "RANDOM"; }
+                        ? switch (i % 4) {
+                    case 0 -> "TAG";
+                    case 1 -> "LAG";
+                    case 2 -> "BALANCED";
+                    default -> "RANDOM";
+                }
                         : botType;
                 PokerBot bot = BotRegistry.create(chosenType, botId, BotRegistry.nextBotName(), rng.nextLong());
                 entries.put(botId, new Entry(botId, bot.name(), true, bot, startingStack));
@@ -371,8 +387,7 @@ public final class TournamentRoom {
                 continue;
             }
             var seatsToMove = victim.activeSeatsSnapshot();
-            for (int i = 0; i < seatsToMove.size(); i++) {
-                var seat = seatsToMove.get(i);
+            for (io.pokerplatform.engine.view.TableSnapshot.FullSeatSnapshot seat : seatsToMove) {
                 TableRoom dest = destinations.stream()
                         .filter(d -> d.occupiedCount() < d.maxSeats())
                         .min(Comparator.comparingInt(TableRoom::occupiedCount))
@@ -401,7 +416,7 @@ public final class TournamentRoom {
             if (candidates.isEmpty()) {
                 continue;
             }
-            var chosen = candidates.get(candidates.size() - 1);
+            var chosen = candidates.getLast();
             movePlayerBetweenTables(chosen.playerId(), from, to);
         }
     }
@@ -438,7 +453,7 @@ public final class TournamentRoom {
                 levelTimerTask = null;
             }
             if (alive.size() == 1) {
-                Entry winner = alive.get(0);
+                Entry winner = alive.getFirst();
                 winner.finishPlace = 1;
                 winner.prizeChips = payoutForPlace(1);
             }
