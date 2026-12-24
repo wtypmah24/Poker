@@ -11,7 +11,8 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Покерный бот на базе ActorCriticNetwork с онлайн-трекером HUD и определением архетипов оппонентов.
+ * Neural poker bot backed by {@link ActorCriticNetwork} with live HUD opponent tracking
+ * and opponent archetype classification.
  */
 public final class NeuralPokerBot implements PokerBot {
     public record DecisionStep(ActorCriticNetwork.ForwardPass forward, int actionBucket) {
@@ -36,7 +37,8 @@ public final class NeuralPokerBot implements PokerBot {
             String name,
             ActorCriticNetwork network,
             float temperature,
-            long seed) {
+            long seed
+    ) {
         this(id, name, network, temperature, 200, seed);
     }
 
@@ -84,30 +86,20 @@ public final class NeuralPokerBot implements PokerBot {
         }
     }
 
-//    public void resetOpponentTracker() {
-//        opponentTracker.reset();
-//    }
-
     public List<OpponentTracker.OpponentRead> getOpponentReads() {
         return opponentTracker.getTrackedReads(id);
     }
 
     @Override
     public PlayerAction decide(PlayerView view) {
-        return decideInternal(view, null);
-    }
-
-//    public PlayerAction decideAndRecord(PlayerView view, List<DecisionStep> trajectory) {
-//        return decideInternal(view, trajectory);
-//    }
-
-    private PlayerAction decideInternal(PlayerView view, List<DecisionStep> trajectory) {
         syncHandState(view);
+
         OpponentTracker.OpponentSummary opp = OpponentTracker.OpponentSummary.NEUTRAL;
         if (needsOpponentHud) {
             opponentTracker.observeView(view, id);
             opp = opponentTracker.snapshotFor(view, id);
         }
+
         int trials = needsMonteCarlo ? mcTrials : 0;
         float[] full = FeatureExtractor.extract(view, wasPreflopAggressor, trials, opp);
         float[] features = FeatureExtractor.project(full, featureIndexMap);
@@ -115,13 +107,10 @@ public final class NeuralPokerBot implements PokerBot {
 
         ActorCriticNetwork.ForwardPass fp = network.forward(features, mask, temperature);
         int bucket = ActorCriticNetwork.sampleAction(fp.probs(), mask, random);
-        if (trajectory != null) {
-            trajectory.add(new DecisionStep(fp, bucket));
-        }
 
-        PlayerAction act = FeatureExtractor.toPlayerAction(id, bucket, view);
-        updateAggressor(view, act);
-        return act;
+        PlayerAction action = FeatureExtractor.toPlayerAction(id, bucket, view);
+        updateAggressor(view, action);
+        return action;
     }
 
     private void syncHandState(PlayerView view) {
@@ -131,9 +120,9 @@ public final class NeuralPokerBot implements PokerBot {
         }
     }
 
-    private void updateAggressor(PlayerView view, PlayerAction act) {
-        if (view.phase() == GamePhase.PRE_FLOP && (act.type() == ActionType.BET
-                || act.type() == ActionType.RAISE || act.type() == ActionType.ALL_IN)) {
+    private void updateAggressor(PlayerView view, PlayerAction action) {
+        if (view.phase() == GamePhase.PRE_FLOP && (action.type() == ActionType.BET
+                || action.type() == ActionType.RAISE || action.type() == ActionType.ALL_IN)) {
             wasPreflopAggressor = true;
         }
     }

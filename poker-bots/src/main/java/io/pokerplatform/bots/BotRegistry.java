@@ -8,21 +8,16 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Единый реестр всех покерных ботов (эвристических, случайных и нейросетевых).
+ * Central registry and factory for all poker bots (heuristic, custom-tuned, random, and neural).
  */
 public final class BotRegistry {
     public record BotDescriptor(String type, String label, String style, String description) {
-    }
-
-    @FunctionalInterface
-    public interface BotFactory {
-        PokerBot create(String id, String displayName, long seed);
     }
 
     private static final List<String> BOT_NAMES = List.of(
@@ -31,25 +26,16 @@ public final class BotRegistry {
     );
     private static final AtomicInteger NAME_COUNTER = new AtomicInteger(0);
 
+    private static final List<BotDescriptor> BUILT_IN_DESCRIPTORS = Arrays.stream(BotType.values())
+            .filter(BotType::isBuiltIn)
+            .map(BotType::toDescriptor)
+            .toList();
+
+    private static final List<BotDescriptor> ALL_DESCRIPTORS = Arrays.stream(BotType.values())
+            .map(BotType::toDescriptor)
+            .toList();
+
     private static volatile ActorCriticNetwork cachedNeuralNetwork;
-
-    private static final List<BotDescriptor> BUILT_IN_DESCRIPTORS = List.of(
-            new BotDescriptor("BALANCED", "Balanced Bot", "BALANCED", "Solid rule-based heuristic bot with pot-odds awareness."),
-            new BotDescriptor("TAG", "Tight-Aggressive", "TAG", "Selective starting hands, strong value betting."),
-            new BotDescriptor("LAG", "Loose-Aggressive", "LAG", "Wide ranges with higher bluff and raise frequency."),
-            new BotDescriptor("GTO_MATH", "GTO-Math Bot", "GTO_MATH", "Monte Carlo equity, MDF & polarized sizing math bot."),
-            new BotDescriptor("RANDOM", "Random Bot", "RANDOM", "Baseline bot picking uniformly among legal actions."),
-            new BotDescriptor("NEURAL", "Neural Bot (RL)", "NEURAL", "Trained Actor-Critic neural network poker bot.")
-    );
-
-    private static final Map<String, BotFactory> FACTORIES = Map.of(
-            "RANDOM", RandomBot::new,
-            "TAG", (id, name, seed) -> new RuleBasedBot(id, name, RuleBasedBot.Profile.TAG, seed),
-            "LAG", (id, name, seed) -> new RuleBasedBot(id, name, RuleBasedBot.Profile.LAG, seed),
-            "BALANCED", (id, name, seed) -> new RuleBasedBot(id, name, RuleBasedBot.Profile.BALANCED, seed),
-            "GTO_MATH", GtoMathBot::new,
-            "NEURAL", BotRegistry::createNeuralBot
-    );
 
     private BotRegistry() {
     }
@@ -58,16 +44,70 @@ public final class BotRegistry {
         return BUILT_IN_DESCRIPTORS;
     }
 
+    public static List<BotDescriptor> fullCatalog() {
+        return ALL_DESCRIPTORS;
+    }
+
     public static PokerBot create(String type, String id, String preferredName, long seed) {
-        String key = (type == null || type.isBlank()) ? "BALANCED" : type.toUpperCase();
-        BotFactory factory = FACTORIES.getOrDefault(key, FACTORIES.get("BALANCED"));
+        return create(BotType.fromString(type), id, preferredName, seed);
+    }
+
+    public static PokerBot create(BotType botType, String id, String preferredName, long seed) {
         String baseName = (preferredName == null || preferredName.isBlank())
-                ? BOT_NAMES.get(Math.floorMod(NAME_COUNTER.getAndIncrement(), BOT_NAMES.size()))
+                ? nextBotName()
                 : preferredName;
         String displayName = (baseName.contains("(") || baseName.contains("["))
                 ? baseName
-                : baseName + " [" + key + "]";
-        return factory.create(id, displayName, seed);
+                : baseName + " [" + botType.name() + "]";
+
+        return switch (botType) {
+            case RANDOM -> new RandomBot(id, displayName, seed);
+            case TAG -> new RuleBasedBot(id, displayName, RuleBasedBot.Profile.TAG, seed);
+            case LAG -> new RuleBasedBot(id, displayName, RuleBasedBot.Profile.LAG, seed);
+            case BALANCED -> new RuleBasedBot(id, displayName, RuleBasedBot.Profile.BALANCED, seed);
+            case GTO_MATH -> new GtoMathBot(id, displayName, seed);
+            case NEURAL -> createDefaultNeuralBot(id, displayName, seed);
+            case CUSTOM -> new ConfigurableBot(id, displayName, 0.50, 0.60, 0.15, seed);
+        };
+    }
+
+    /**
+     * Unified creation entry point supporting built-in styles, custom heuristic sliders,
+     * and explicitly supplied neural network checkpoints.
+     */
+    public static PokerBot create(
+            String type,
+            String id,
+            String name,
+            double tightness,
+            double aggression,
+            double bluffFrequency,
+            ActorCriticNetwork customNetwork,
+            long seed
+    ) {
+        BotType botType = BotType.fromString(type);
+        if (botType == BotType.NEURAL && customNetwork != null) {
+            return createNeural(id, name, customNetwork, seed);
+        }
+        if (botType == BotType.CUSTOM) {
+            return new ConfigurableBot(id, name, tightness, aggression, bluffFrequency, seed);
+        }
+        return create(botType, id, name, seed);
+    }
+
+    public static PokerBot createNeural(String id, String name, ActorCriticNetwork network, long seed) {
+        return createNeural(id, name, network, 0.55f, seed);
+    }
+
+    public static PokerBot createNeural(
+            String id,
+            String name,
+            ActorCriticNetwork network,
+            float highDimTemperature,
+            long seed
+    ) {
+        float temp = network.inputDim >= 46 ? highDimTemperature : 0.25f;
+        return new NeuralPokerBot(id, name, network, temp, seed);
     }
 
     public static String nextBotName() {
@@ -75,50 +115,42 @@ public final class BotRegistry {
     }
 
     /**
-     * Позволяет обновить веса нейробота в памяти (например, сразу после обучения).
+     * Updates the in-memory neural network weights used when instantiating default NEURAL bots.
      */
     public static void setNeuralNetwork(ActorCriticNetwork network) {
         cachedNeuralNetwork = network;
     }
 
-    private static PokerBot createNeuralBot(String id, String displayName, long seed) {
+    private static PokerBot createDefaultNeuralBot(String id, String displayName, long seed) {
         ActorCriticNetwork net = cachedNeuralNetwork;
         if (net == null) {
             net = loadBestNeuralNetwork();
             if (net == null) {
                 throw new IllegalStateException(
-                        "Модель нейросети не найдена. Положите .nn файл в ./models/ или в poker-bots/src/main/resources/models/neural-bot.nn"
+                        "Neural network model not found. Place a .nn file in ./models/ or on the classpath at /models/neural-bot.nn"
                 );
             }
             cachedNeuralNetwork = net;
         }
-        float temp = net.inputDim >= 46 ? 0.55f : 0.25f;
-        return new NeuralPokerBot(id, displayName, net, temp, seed);
+        return createNeural(id, displayName, net, seed);
     }
 
     private static ActorCriticNetwork loadBestNeuralNetwork() {
-        // 1. Ищем самый свежий .nn файл в ./models
         Path modelsDir = Path.of("models");
         if (Files.isDirectory(modelsDir)) {
             try (var stream = Files.list(modelsDir)) {
                 Path latest = stream
                         .filter(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".nn"))
-                        .max(Comparator.comparingLong(p -> {
-                            try {
-                                return Files.getLastModifiedTime(p).toMillis();
-                            } catch (IOException e) {
-                                return 0L;
-                            }
-                        }))
+                        .max(Comparator.comparingLong(BotRegistry::lastModifiedMillis))
                         .orElse(null);
                 if (latest != null) {
                     return ActorCriticNetwork.load(latest);
                 }
             } catch (IOException ignored) {
+                // Fall back to classpath resource
             }
         }
 
-        // 2. Или встроенный ресурс poker-bots/src/main/resources/models/neural-bot.nn
         try (InputStream is = BotRegistry.class.getResourceAsStream("/models/neural-bot.nn")) {
             if (is != null) {
                 Path tmp = Files.createTempFile("pknn-", ".nn");
@@ -130,8 +162,16 @@ public final class BotRegistry {
                 }
             }
         } catch (IOException ignored) {
+            // No bundled model available
         }
-
         return null;
+    }
+
+    private static long lastModifiedMillis(Path path) {
+        try {
+            return Files.getLastModifiedTime(path).toMillis();
+        } catch (IOException e) {
+            return 0L;
+        }
     }
 }

@@ -1,24 +1,15 @@
 package io.pokerplatform.nn;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
 /**
- * Раздельная Actor-Critic нейросеть с самоописываемым форматом весов (v3):
- * каждая модель хранит собственный список имён признаков и настройки, поэтому модели
- * любых поколений (v1, v2, v3, v4...) могут загружаться и играть одновременно.
+ * Decoupled Actor-Critic MLP with self-describing feature metadata (v3 format).
+ * Models of any generation (v1, v2, v3, ...) can be loaded and evaluated side by side.
  */
 public final class ActorCriticNetwork {
-    private static final int MAGIC = 0x504B4E4E; // "PKNN"
-    private static final int FORMAT_VERSION = 3;
     private static final float LEAKY_SLOPE = 0.05f;
 
     public final int inputDim;
@@ -128,33 +119,28 @@ public final class ActorCriticNetwork {
         initXavier(wValue, hidden2, 1, rng);
     }
 
-    private ActorCriticNetwork(
-            List<String> featureNames, int hidden1, int hidden2, int actionDim,
-            boolean sharedCritic, boolean allowDeepAllIn,
-            float[] w1, float[] b1, float[] w2, float[] b2, float[] wPolicy, float[] bPolicy,
-            float[] cw1, float[] cb1, float[] cw2, float[] cb2, float[] wValue, float[] bValue
-    ) {
-        this.featureNames = List.copyOf(featureNames);
+    private ActorCriticNetwork(NetworkCodec.Snapshot s) {
+        this.featureNames = List.copyOf(s.featureNames());
         this.inputDim = this.featureNames.size();
-        this.hidden1 = hidden1;
-        this.hidden2 = hidden2;
-        this.actionDim = actionDim;
-        this.sharedCritic = sharedCritic;
-        this.allowDeepAllIn = allowDeepAllIn;
+        this.hidden1 = s.hidden1();
+        this.hidden2 = s.hidden2();
+        this.actionDim = s.actionDim();
+        this.sharedCritic = s.sharedCritic();
+        this.allowDeepAllIn = s.allowDeepAllIn();
 
-        this.w1 = w1.clone();
-        this.b1 = b1.clone();
-        this.w2 = w2.clone();
-        this.b2 = b2.clone();
-        this.wPolicy = wPolicy.clone();
-        this.bPolicy = bPolicy.clone();
+        this.w1 = s.w1().clone();
+        this.b1 = s.b1().clone();
+        this.w2 = s.w2().clone();
+        this.b2 = s.b2().clone();
+        this.wPolicy = s.wPolicy().clone();
+        this.bPolicy = s.bPolicy().clone();
 
-        this.cw1 = cw1.clone();
-        this.cb1 = cb1.clone();
-        this.cw2 = cw2.clone();
-        this.cb2 = cb2.clone();
-        this.wValue = wValue.clone();
-        this.bValue = bValue.clone();
+        this.cw1 = s.cw1().clone();
+        this.cb1 = s.cb1().clone();
+        this.cw2 = s.cw2().clone();
+        this.cb2 = s.cb2().clone();
+        this.wValue = s.wValue().clone();
+        this.bValue = s.bValue().clone();
 
         this.mw1 = new float[w1.length];
         this.vw1 = new float[w1.length];
@@ -184,11 +170,7 @@ public final class ActorCriticNetwork {
     }
 
     public synchronized ActorCriticNetwork copySnapshot() {
-        return new ActorCriticNetwork(
-                featureNames, hidden1, hidden2, actionDim, sharedCritic, allowDeepAllIn,
-                w1, b1, w2, b2, wPolicy, bPolicy,
-                cw1, cb1, cw2, cb2, wValue, bValue
-        );
+        return new ActorCriticNetwork(toSnapshot());
     }
 
     public synchronized ForwardPass forward(float[] x, boolean[] mask, float temperature) {
@@ -278,6 +260,22 @@ public final class ActorCriticNetwork {
                 opts != null ? opts : TrainingModels.OptimizerOptions.defaults());
     }
 
+    public synchronized void save(Path path) throws IOException {
+        NetworkCodec.save(path, toSnapshot());
+    }
+
+    public static ActorCriticNetwork load(Path path) throws IOException {
+        return new ActorCriticNetwork(NetworkCodec.load(path));
+    }
+
+    private NetworkCodec.Snapshot toSnapshot() {
+        return new NetworkCodec.Snapshot(
+                featureNames, hidden1, hidden2, actionDim, sharedCritic, allowDeepAllIn,
+                w1, b1, w2, b2, wPolicy, bPolicy,
+                cw1, cb1, cw2, cb2, wValue, bValue
+        );
+    }
+
     private LossMetrics trainInternal(
             List<TrainingStep> batch,
             float lr,
@@ -317,15 +315,10 @@ public final class ActorCriticNetwork {
             float[] probs = fp.probs();
             boolean[] mask = fp.mask();
 
-            float entropy = 0f;
-            for (int k = 0; k < actionDim; k++) {
-                if (mask[k] && probs[k] > 1e-7f) {
-                    entropy -= probs[k] * (float) Math.log(probs[k]);
-                }
-            }
+            float entropy = computeEntropy(probs, mask);
             totalEntropy += entropy;
 
-            // Critic
+            // Critic update
             float valErr = fp.value() - step.rewardReturn();
             totalValueLoss += 0.5f * valErr * valErr;
             float dVal = Math.clamp(valErr, -5f, 5f);
@@ -338,7 +331,7 @@ public final class ActorCriticNetwork {
             }
             backpropHidden(fp.x(), fp.cz1(), fp.ca1(), fp.cz2(), dca2, cw1, cw2, gcw1, gcb1, gcw2, gcb2);
 
-            // Actor
+            // Actor update
             float advantage = supervisedMode
                     ? (act == 0 ? 0.35f : (act == 1 ? 1.5f : 2.0f))
                     : Math.clamp(step.rewardReturn() - fp.value(), -5f, 5f);
@@ -348,28 +341,7 @@ public final class ActorCriticNetwork {
             float[] refProbs = (refAnchor != null && klCoef > 0f)
                     ? refAnchor.forward(fp.x(), mask, 1.0f).probs()
                     : null;
-
-            float klSum = 0f;
-            float[] logRatios = null;
-            if (refProbs != null) {
-                logRatios = new float[actionDim];
-                for (int k = 0; k < actionDim; k++) {
-                    if (mask[k]) {
-                        logRatios[k] = (float) Math.log(Math.max(1e-6f, probs[k]) / Math.max(1e-6f, refProbs[k]));
-                        klSum += probs[k] * logRatios[k];
-                    }
-                }
-            }
-
-            float[] dLogits = new float[actionDim];
-            for (int k = 0; k < actionDim; k++) {
-                if (!mask[k]) continue;
-                float target = (k == act) ? 1f : 0f;
-                float pgGrad = (probs[k] - target) * advantage;
-                float entGrad = entropyCoef * probs[k] * ((float) Math.log(Math.max(1e-7f, probs[k])) + entropy);
-                float klGrad = (refProbs != null) ? klCoef * probs[k] * (logRatios[k] - klSum) : 0f;
-                dLogits[k] = pgGrad + entGrad + klGrad;
-            }
+            float[] dLogits = computePolicyLogitGradients(probs, mask, act, advantage, entropy, entropyCoef, refProbs, klCoef);
 
             float[] da2 = new float[hidden2];
             for (int k = 0; k < actionDim; k++) {
@@ -383,11 +355,20 @@ public final class ActorCriticNetwork {
             backpropHidden(fp.x(), fp.z1(), fp.a1(), fp.z2(), da2, w1, w2, gw1, gb1, gw2, gb2);
         }
 
+        applyActorStep(n, lr, supervisedMode, opts, gw1, gb1, gw2, gb2, gwP, gbP);
+        applyCriticStep(n, lr, opts, gcw1, gcb1, gcw2, gcb2, gwV, gbV);
+
+        return new LossMetrics(totalPolicyLoss / n, totalValueLoss / n, totalEntropy / n);
+    }
+
+    private void applyActorStep(
+            int n, float lr, boolean supervisedMode, TrainingModels.OptimizerOptions opts,
+            float[] gw1, float[] gb1, float[] gw2, float[] gb2, float[] gwP, float[] gbP
+    ) {
         float invN = 1.0f / n;
         float wd = Math.max(0f, opts.weightDecay());
         float policyWd = Math.max(0f, opts.policyWeightDecay());
         float actorClip = Math.max(0.1f, opts.actorGradClip());
-        float criticClip = Math.max(0.1f, opts.criticGradClip());
 
         scaleAndAddDecay(gw1, w1, invN, wd);
         scale(gb1, invN);
@@ -405,6 +386,15 @@ public final class ActorCriticNetwork {
         adamUpdate(b2, gb2, mb2, vb2, actorLr, actorStep);
         adamUpdate(wPolicy, gwP, mwP, vwP, actorLr, actorStep);
         adamUpdate(bPolicy, gbP, mbP, vbP, actorLr, actorStep);
+    }
+
+    private void applyCriticStep(
+            int n, float lr, TrainingModels.OptimizerOptions opts,
+            float[] gcw1, float[] gcb1, float[] gcw2, float[] gcb2, float[] gwV, float[] gbV
+    ) {
+        float invN = 1.0f / n;
+        float wd = Math.max(0f, opts.weightDecay());
+        float criticClip = Math.max(0.1f, opts.criticGradClip());
 
         scaleAndAddDecay(gcw1, cw1, invN, wd);
         scale(gcb1, invN);
@@ -422,8 +412,44 @@ public final class ActorCriticNetwork {
         adamUpdate(cb2, gcb2, mcb2, vcb2, criticLr, criticStep);
         adamUpdate(wValue, gwV, mwV, vwV, criticLr, criticStep);
         adamUpdate(bValue, gbV, mbV, vbV, criticLr, criticStep);
+    }
 
-        return new LossMetrics(totalPolicyLoss / n, totalValueLoss / n, totalEntropy / n);
+    private float[] computePolicyLogitGradients(
+            float[] probs, boolean[] mask, int act, float advantage,
+            float entropy, float entropyCoef, float[] refProbs, float klCoef
+    ) {
+        float klSum = 0f;
+        float[] logRatios = null;
+        if (refProbs != null) {
+            logRatios = new float[actionDim];
+            for (int k = 0; k < actionDim; k++) {
+                if (mask[k]) {
+                    logRatios[k] = (float) Math.log(Math.max(1e-6f, probs[k]) / Math.max(1e-6f, refProbs[k]));
+                    klSum += probs[k] * logRatios[k];
+                }
+            }
+        }
+
+        float[] dLogits = new float[actionDim];
+        for (int k = 0; k < actionDim; k++) {
+            if (!mask[k]) continue;
+            float target = (k == act) ? 1f : 0f;
+            float pgGrad = (probs[k] - target) * advantage;
+            float entGrad = entropyCoef * probs[k] * ((float) Math.log(Math.max(1e-7f, probs[k])) + entropy);
+            float klGrad = (refProbs != null) ? klCoef * probs[k] * (logRatios[k] - klSum) : 0f;
+            dLogits[k] = pgGrad + entGrad + klGrad;
+        }
+        return dLogits;
+    }
+
+    private float computeEntropy(float[] probs, boolean[] mask) {
+        float entropy = 0f;
+        for (int k = 0; k < actionDim; k++) {
+            if (mask[k] && probs[k] > 1e-7f) {
+                entropy -= probs[k] * (float) Math.log(probs[k]);
+            }
+        }
+        return entropy;
     }
 
     private void forwardLayer(float[] in, float[] w, float[] b, int inD, int outD, float[] z, float[] a) {
@@ -465,122 +491,6 @@ public final class ActorCriticNetwork {
             for (int i = 0; i < inputDim; i++) {
                 glw1[i * hidden1 + j] += x[i] * d1;
             }
-        }
-    }
-
-    public synchronized void save(Path path) throws IOException {
-        if (path.getParent() != null) {
-            Files.createDirectories(path.getParent());
-        }
-        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(path)))) {
-            out.writeInt(MAGIC);
-            out.writeInt(FORMAT_VERSION);
-            out.writeInt(featureNames.size());
-            for (String fn : featureNames) {
-                out.writeUTF(fn);
-            }
-            out.writeBoolean(allowDeepAllIn);
-            out.writeInt(hidden1);
-            out.writeInt(hidden2);
-            out.writeInt(actionDim);
-            writeArray(out, w1);
-            writeArray(out, b1);
-            writeArray(out, w2);
-            writeArray(out, b2);
-            writeArray(out, wPolicy);
-            writeArray(out, bPolicy);
-            writeArray(out, cw1);
-            writeArray(out, cb1);
-            writeArray(out, cw2);
-            writeArray(out, cb2);
-            writeArray(out, wValue);
-            writeArray(out, bValue);
-        }
-    }
-
-    public static ActorCriticNetwork load(Path path) throws IOException {
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
-            int magic = in.readInt();
-            if (magic != MAGIC) throw new IOException("Неверный формат файла нейросети: " + path);
-            int ver = in.readInt();
-
-            if (ver == 1) {
-                int inDim = in.readInt();
-                int h1 = in.readInt();
-                int h2 = in.readInt();
-                int actDim = in.readInt();
-                float[] w1 = readArray(in, inDim * h1);
-                float[] b1 = readArray(in, h1);
-                float[] w2 = readArray(in, h1 * h2);
-                float[] b2 = readArray(in, h2);
-                float[] wP = readArray(in, h2 * actDim);
-                float[] bP = readArray(in, actDim);
-                float[] wV = readArray(in, h2);
-                float[] bV = readArray(in, 1);
-                List<String> names = FeatureExtractor.V1_FEATURES.subList(0, Math.min(inDim, FeatureExtractor.V1_FEATURES.size()));
-                return new ActorCriticNetwork(
-                        names, h1, h2, actDim, true, true,
-                        w1, b1, w2, b2, wP, bP,
-                        new float[0], new float[0], new float[0], new float[0], wV, bV
-                );
-            }
-
-            if (ver == 2) {
-                int inDim = in.readInt();
-                int h1 = in.readInt();
-                int h2 = in.readInt();
-                int actDim = in.readInt();
-                float[] w1 = readArray(in, inDim * h1);
-                float[] b1 = readArray(in, h1);
-                float[] w2 = readArray(in, h1 * h2);
-                float[] b2 = readArray(in, h2);
-                float[] wP = readArray(in, h2 * actDim);
-                float[] bP = readArray(in, actDim);
-                float[] cw1 = readArray(in, inDim * h1);
-                float[] cb1 = readArray(in, h1);
-                float[] cw2 = readArray(in, h1 * h2);
-                float[] cb2 = readArray(in, h2);
-                float[] wV = readArray(in, h2);
-                float[] bV = readArray(in, 1);
-                List<String> names = FeatureExtractor.CURRENT_FEATURES.subList(0, Math.min(inDim, FeatureExtractor.CURRENT_FEATURES.size()));
-                return new ActorCriticNetwork(
-                        names, h1, h2, actDim, false, false,
-                        w1, b1, w2, b2, wP, bP,
-                        cw1, cb1, cw2, cb2, wV, bV
-                );
-            }
-
-            if (ver == 3) {
-                int featCount = in.readInt();
-                List<String> names = new ArrayList<>(featCount);
-                for (int i = 0; i < featCount; i++) {
-                    names.add(in.readUTF());
-                }
-                boolean deepAllIn = in.readBoolean();
-                int h1 = in.readInt();
-                int h2 = in.readInt();
-                int actDim = in.readInt();
-                int inDim = names.size();
-                float[] w1 = readArray(in, inDim * h1);
-                float[] b1 = readArray(in, h1);
-                float[] w2 = readArray(in, h1 * h2);
-                float[] b2 = readArray(in, h2);
-                float[] wP = readArray(in, h2 * actDim);
-                float[] bP = readArray(in, actDim);
-                float[] cw1 = readArray(in, inDim * h1);
-                float[] cb1 = readArray(in, h1);
-                float[] cw2 = readArray(in, h1 * h2);
-                float[] cb2 = readArray(in, h2);
-                float[] wV = readArray(in, h2);
-                float[] bV = readArray(in, 1);
-                return new ActorCriticNetwork(
-                        names, h1, h2, actDim, false, deepAllIn,
-                        w1, b1, w2, b2, wP, bP,
-                        cw1, cb1, cw2, cb2, wV, bV
-                );
-            }
-
-            throw new IOException("Неподдерживаемая версия формата модели: " + ver);
         }
     }
 
@@ -656,15 +566,5 @@ public final class ActorCriticNetwork {
             float vHat = v[i] / corr2;
             p[i] -= lr * mHat / ((float) Math.sqrt(vHat) + eps);
         }
-    }
-
-    private static void writeArray(DataOutputStream out, float[] arr) throws IOException {
-        for (float v : arr) out.writeFloat(v);
-    }
-
-    private static float[] readArray(DataInputStream in, int len) throws IOException {
-        float[] arr = new float[len];
-        for (int i = 0; i < len; i++) arr[i] = in.readFloat();
-        return arr;
     }
 }

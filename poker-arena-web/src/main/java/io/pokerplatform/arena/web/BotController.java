@@ -24,16 +24,9 @@ public final class BotController {
 
     public void handleBotTypes(HttpExchange ex) throws IOException {
         HttpSupport.handle(ex, () -> {
-            List<BotTypeInfo> list = new ArrayList<>();
-            for (BotRegistry.BotDescriptor d : BotRegistry.catalog()) {
-                list.add(new BotTypeInfo(d.type(), d.label(), d.style(), d.description()));
-            }
-            list.add(new BotTypeInfo(
-                    "CUSTOM",
-                    "Custom Tuned Bot",
-                    "CUSTOM",
-                    "Configurable bot with tunable tightness, aggression, and bluff frequency."
-            ));
+            List<BotTypeInfo> list = BotRegistry.fullCatalog().stream()
+                    .map(d -> new BotTypeInfo(d.type(), d.label(), d.style(), d.description()))
+                    .toList();
             HttpSupport.sendJson(ex, 200, list);
         });
     }

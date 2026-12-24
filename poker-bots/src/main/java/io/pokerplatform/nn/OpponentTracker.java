@@ -15,8 +15,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Онлайн-трекер HUD-статистики и архетипов оппонентов за столом.
- * Автоматически работает через PlayerView (в живой игре) и уточняется через GameEvent (в Арене/обучении).
+ * Online tracker for table opponent HUD statistics and behavioral archetypes.
+ * Operates automatically from {@link PlayerView} in live play and is refined via {@link GameEvent}s in arena/training.
  */
 public final class OpponentTracker {
     private static final float EMA_ALPHA = 0.05f;
@@ -32,16 +32,7 @@ public final class OpponentTracker {
             float confidence
     ) {
         public static final OpponentSummary NEUTRAL =
-                new OpponentSummary(
-                        0.24f,
-                        0.18f,
-                        0.40f,
-                        0.30f,
-                        0.35f,
-                        0.28f,
-                        0.22f,
-                        0.0f
-        );
+                new OpponentSummary(0.24f, 0.18f, 0.40f, 0.30f, 0.35f, 0.28f, 0.22f, 0.0f);
     }
 
     public record OpponentRead(
@@ -93,19 +84,19 @@ public final class OpponentTracker {
     }
 
     public synchronized void observeView(PlayerView view, String selfId) {
-        long hn = view.handNumber();
-        if (hn <= 0) return;
+        long handNum = view.handNumber();
+        if (handNum <= 0) return;
 
-        if (currentViewHand != -1 && hn != currentViewHand) {
+        if (currentViewHand != -1 && handNum != currentViewHand) {
             if (currentViewHand > lastEventHand) {
                 flushViewHand();
             }
             clearViewHandState();
         }
-        currentViewHand = hn;
+        currentViewHand = handNum;
         currentBigBlind = Math.max(1L, view.config().bigBlind());
 
-        if (hn <= lastEventHand) {
+        if (handNum <= lastEventHand) {
             return;
         }
 
@@ -140,10 +131,8 @@ public final class OpponentTracker {
                     if ("FOLD".equals(act)) viewTrFold.add(pid);
                     if ("BET".equals(act) || "RAISE".equals(act) || "ALL_IN".equals(act)) viewTrAggro.add(pid);
                 }
-            } else if (phase == GamePhase.SHOWDOWN || phase == GamePhase.HAND_COMPLETE) {
-                if (s.status().isInHand()) {
-                    viewShowdown.add(pid);
-                }
+            } else if ((phase == GamePhase.SHOWDOWN || phase == GamePhase.HAND_COMPLETE) && s.status().isInHand()) {
+                viewShowdown.add(pid);
             }
         }
     }
@@ -211,60 +200,22 @@ public final class OpponentTracker {
             return OpponentSummary.NEUTRAL;
         }
 
-        float sumVpip = 0f, sumPfr = 0f, sumFF = 0f, sumFA = 0f, sumTF = 0f, sumTA = 0f, sumWtsd = 0f;
-        float sumHands = 0f;
-        int count = 0;
-
-        for (SeatView s : view.seats()) {
-            if (selfId.equals(s.playerId())) continue;
-            if (s.status() == PlayerStatus.ACTIVE || s.status() == PlayerStatus.ALL_IN) {
-                PlayerStats ps = statsByPlayer.get(s.playerId());
-                if (ps != null) {
-                    sumVpip += ps.vpip; sumPfr += ps.pfr;
-                    sumFF += ps.flopFold; sumFA += ps.flopAggro;
-                    sumTF += ps.trFold; sumTA += ps.trAggro;
-                    sumWtsd += ps.wtsd; sumHands += ps.hands;
-                    count++;
-                }
-            }
+        OpponentSummary activeSummary = averageOverSeats(view.seats(), selfId, true);
+        if (activeSummary != null) {
+            return activeSummary;
         }
-
-        if (count == 0) {
-            for (SeatView s : view.seats()) {
-                if (selfId.equals(s.playerId())) continue;
-                PlayerStats ps = statsByPlayer.get(s.playerId());
-                if (ps != null) {
-                    sumVpip += ps.vpip; sumPfr += ps.pfr;
-                    sumFF += ps.flopFold; sumFA += ps.flopAggro;
-                    sumTF += ps.trFold; sumTA += ps.trAggro;
-                    sumWtsd += ps.wtsd; sumHands += ps.hands;
-                    count++;
-                }
-            }
-        }
-
-        if (count == 0) {
-            return OpponentSummary.NEUTRAL;
-        }
-
-        float inv = 1.0f / count;
-        float conf = Math.min(1.0f, (sumHands * inv) / 30.0f);
-        return new OpponentSummary(
-                sumVpip * inv, sumPfr * inv,
-                sumFF * inv, sumFA * inv,
-                sumTF * inv, sumTA * inv,
-                sumWtsd * inv, conf
-        );
+        OpponentSummary allSummary = averageOverSeats(view.seats(), selfId, false);
+        return allSummary != null ? allSummary : OpponentSummary.NEUTRAL;
     }
 
     public synchronized List<OpponentRead> getTrackedReads(String selfId) {
         List<OpponentRead> list = new ArrayList<>();
-        for (var e : statsByPlayer.entrySet()) {
-            if (selfId.equals(e.getKey())) continue;
-            PlayerStats ps = e.getValue();
+        for (var entry : statsByPlayer.entrySet()) {
+            if (selfId.equals(entry.getKey())) continue;
+            PlayerStats ps = entry.getValue();
             if (ps.hands <= 0) continue;
             list.add(new OpponentRead(
-                    e.getKey(),
+                    entry.getKey(),
                     classifyArchetype(ps),
                     ps.hands,
                     round1(ps.vpip * 100.0),
@@ -277,6 +228,38 @@ public final class OpponentTracker {
             ));
         }
         return list;
+    }
+
+    private OpponentSummary averageOverSeats(List<SeatView> seats, String selfId, boolean activeOnly) {
+        float sumVpip = 0f, sumPfr = 0f, sumFf = 0f, sumFa = 0f, sumTf = 0f, sumTa = 0f, sumWtsd = 0f;
+        float sumHands = 0f;
+        int count = 0;
+
+        for (SeatView s : seats) {
+            if (selfId.equals(s.playerId())) continue;
+            if (activeOnly && s.status() != PlayerStatus.ACTIVE && s.status() != PlayerStatus.ALL_IN) continue;
+            PlayerStats ps = statsByPlayer.get(s.playerId());
+            if (ps == null) continue;
+            sumVpip += ps.vpip;
+            sumPfr += ps.pfr;
+            sumFf += ps.flopFold;
+            sumFa += ps.flopAggro;
+            sumTf += ps.trFold;
+            sumTa += ps.trAggro;
+            sumWtsd += ps.wtsd;
+            sumHands += ps.hands;
+            count++;
+        }
+
+        if (count == 0) return null;
+        float inv = 1.0f / count;
+        float conf = Math.min(1.0f, (sumHands * inv) / 30.0f);
+        return new OpponentSummary(
+                sumVpip * inv, sumPfr * inv,
+                sumFf * inv, sumFa * inv,
+                sumTf * inv, sumTa * inv,
+                sumWtsd * inv, conf
+        );
     }
 
     private static String classifyArchetype(PlayerStats ps) {

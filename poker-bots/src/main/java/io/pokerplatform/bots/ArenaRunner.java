@@ -16,10 +16,22 @@ import java.util.Random;
  * Runs automated bot-vs-bot matches directly against {@link TableEngine} with zero web or Spring overhead.
  */
 public final class ArenaRunner {
-    public record BotStats(String botId, String botName, String style, long netChips, double bbPer100, int handsWon) {
+    public record BotStats(
+            String botId,
+            String botName,
+            String style,
+            long netChips,
+            double bbPer100,
+            int handsWon
+    ) {
     }
 
-    public record ArenaResult(int handsPlayed, long elapsedMillis, double handsPerSecond, List<BotStats> standings) {
+    public record ArenaResult(
+            int handsPlayed,
+            long elapsedMillis,
+            double handsPerSecond,
+            List<BotStats> standings
+    ) {
     }
 
     private ArenaRunner() {
@@ -28,11 +40,24 @@ public final class ArenaRunner {
     /**
      * Plays {@code handCount} cash-game hands among the provided bots with automatic rebuys when busted.
      */
-    public static ArenaResult simulateCashHands(List<PokerBot> bots, long smallBlind, long bigBlind, long startingStack, int handCount, long masterSeed) {
+    public static ArenaResult simulateCashHands(
+            List<PokerBot> bots,
+            long smallBlind,
+            long bigBlind,
+            long startingStack,
+            int handCount,
+            long masterSeed
+    ) {
         if (bots.size() < 2 || bots.size() > 10) {
             throw new IllegalArgumentException("Arena simulation requires 2 to 10 bots");
         }
-        TableConfig config = TableConfig.cashGame("arena-sim", bots.size(), smallBlind, bigBlind, startingStack);
+        TableConfig config = TableConfig.cashGame(
+                "arena-sim",
+                bots.size(),
+                smallBlind,
+                bigBlind,
+                startingStack
+        );
         TableEngine engine = new TableEngine(config);
 
         Map<String, PokerBot> botById = new HashMap<>();

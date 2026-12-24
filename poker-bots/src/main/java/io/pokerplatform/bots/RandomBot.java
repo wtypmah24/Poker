@@ -39,7 +39,7 @@ public final class RandomBot implements PokerBot {
 
     @Override
     public String style() {
-        return "RANDOM";
+        return BotType.RANDOM.name();
     }
 
     @Override
@@ -69,16 +69,7 @@ public final class RandomBot implements PokerBot {
         }
 
         if (options.isEmpty()) {
-            if (legal.canCheck()) {
-                return PlayerAction.check(id);
-            }
-            if (legal.canCall()) {
-                return PlayerAction.call(id);
-            }
-            if (legal.canAllIn()) {
-                return PlayerAction.allIn(id);
-            }
-            return PlayerAction.fold(id);
+            return legal.canAllIn() ? PlayerAction.allIn(id) : PlayerAction.fold(id);
         }
 
         return options.get(random.nextInt(options.size()));
@@ -88,8 +79,8 @@ public final class RandomBot implements PokerBot {
         if (max <= min) {
             return min;
         }
-        long potCap = Math.max(min, Math.min(max, pot + min));
+        long potCap = Math.clamp(pot + min, min, max);
         long span = potCap - min;
-        return span <= 0 ? min : min + (Math.abs(random.nextLong()) % (span + 1));
+        return span <= 0 ? min : min + random.nextLong(span + 1);
     }
 }
