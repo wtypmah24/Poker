@@ -1,9 +1,35 @@
-target/
-node_modules/
-poker-frontend/node/
-poker-frontend/dist/
+# Java / Maven
+**/target/
+*.class
+
+# Gradle
+**/build/
+.gradle/
+
+# Node.js
+**/node_modules/
+**/node/
+**/dist/
+**/coverage/
+
+# Frontend build cache
+*.tsbuildinfo
+
+# Models
+models/
+
+# IDE
 .idea/
+.vscode/
 *.iml
-.DS_Store
+
+# Environment
+.env*
+!.env.example
+
+# Logs
 *.log
-models
+
+# OS
+.DS_Store
+Thumbs.db

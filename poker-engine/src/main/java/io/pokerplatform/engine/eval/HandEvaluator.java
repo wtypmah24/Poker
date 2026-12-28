@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.eval;
 
 import io.pokerplatform.engine.card.Card;
+import java.util.Collections;
+import java.util.Arrays;
 import io.pokerplatform.engine.card.Rank;
 import io.pokerplatform.engine.card.Suit;
 
@@ -77,7 +79,7 @@ public final class HandEvaluator {
                 String desc = (cat == HandCategory.ROYAL_FLUSH)
                         ? "Royal Flush"
                         : "Straight Flush, " + Rank.fromValue(sfHigh).singularName() + " high";
-                return new HandRank(cat, score, List.of(Rank.fromValue(sfHigh)), best, desc);
+                return new HandRank(cat, score, Collections.unmodifiableList(Arrays.asList(Rank.fromValue(sfHigh))), best, desc);
             }
         }
 
@@ -118,7 +120,7 @@ public final class HandEvaluator {
             return new HandRank(
                     HandCategory.FOUR_OF_A_KIND,
                     score,
-                    List.of(qr, kr),
+                    Collections.unmodifiableList(Arrays.asList(qr, kr)),
                     best,
                     "Four of a Kind, " + qr.pluralName() + " (" + kr.singularName() + " kicker)"
             );
@@ -136,7 +138,7 @@ public final class HandEvaluator {
             return new HandRank(
                     HandCategory.FULL_HOUSE,
                     score,
-                    List.of(tr, pr),
+                    Collections.unmodifiableList(Arrays.asList(tr, pr)),
                     best,
                     "Full House, " + tr.pluralName() + " full of " + pr.pluralName()
             );
@@ -165,7 +167,7 @@ public final class HandEvaluator {
                     score,
                     ranks,
                     best,
-                    "Flush, " + ranks.getFirst().singularName() + " high"
+                    "Flush, " + ranks.get(0).singularName() + " high"
             );
         }
 
@@ -178,7 +180,7 @@ public final class HandEvaluator {
             return new HandRank(
                     HandCategory.STRAIGHT,
                     score,
-                    List.of(hr),
+                    Collections.unmodifiableList(Arrays.asList(hr)),
                     best,
                     "Straight, " + hr.singularName() + " high"
             );
@@ -197,7 +199,7 @@ public final class HandEvaluator {
             return new HandRank(
                     HandCategory.THREE_OF_A_KIND,
                     score,
-                    List.of(tr, Rank.fromValue(k1), Rank.fromValue(k2)),
+                    Collections.unmodifiableList(Arrays.asList(tr, Rank.fromValue(k1), Rank.fromValue(k2))),
                     best,
                     "Three of a Kind, " + tr.pluralName()
             );
@@ -216,7 +218,7 @@ public final class HandEvaluator {
             return new HandRank(
                     HandCategory.TWO_PAIR,
                     score,
-                    List.of(p1, p2, Rank.fromValue(kicker)),
+                    Collections.unmodifiableList(Arrays.asList(p1, p2, Rank.fromValue(kicker))),
                     best,
                     "Two Pair, " + p1.pluralName() + " and " + p2.pluralName()
             );
@@ -237,7 +239,7 @@ public final class HandEvaluator {
             return new HandRank(
                     HandCategory.ONE_PAIR,
                     score,
-                    List.of(p, Rank.fromValue(k1), Rank.fromValue(k2), Rank.fromValue(k3)),
+                    Collections.unmodifiableList(Arrays.asList(p, Rank.fromValue(k1), Rank.fromValue(k2), Rank.fromValue(k3))),
                     best,
                     "Pair of " + p.pluralName()
             );
@@ -263,7 +265,7 @@ public final class HandEvaluator {
                 score,
                 ranks,
                 best,
-                ranks.getFirst().singularName() + " High"
+                ranks.get(0).singularName() + " High"
         );
     }
 
@@ -278,7 +280,7 @@ public final class HandEvaluator {
             List<Card> bestCards
     ) {
         public CurrentHand {
-            bestCards = List.copyOf(bestCards);
+            bestCards = Collections.unmodifiableList(new ArrayList<>(bestCards));
         }
     }
 

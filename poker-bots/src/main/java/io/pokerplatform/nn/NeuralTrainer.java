@@ -1,6 +1,7 @@
 package io.pokerplatform.nn;
 
 import io.pokerplatform.bots.BotRegistry;
+import java.util.Collections;
 import io.pokerplatform.bots.PokerBot;
 import io.pokerplatform.nn.ModelEvaluator.EvalStats;
 import io.pokerplatform.nn.TrainingModels.DatasetSample;
@@ -30,7 +31,7 @@ public final class NeuralTrainer {
             OpponentFactory opponentFactory
     ) {
         public static TrainingContext empty() {
-            return new TrainingContext(null, List.of(), NeuralTrainer::defaultCreateOpponent);
+            return new TrainingContext(null, Collections.emptyList(), NeuralTrainer::defaultCreateOpponent);
         }
     }
 
@@ -53,14 +54,14 @@ public final class NeuralTrainer {
     ) {
         TrainingContext ctx = context != null ? context : TrainingContext.empty();
         OpponentFactory oppFactory = ctx.opponentFactory() != null ? ctx.opponentFactory() : NeuralTrainer::defaultCreateOpponent;
-        List<DatasetSample> datasetSamples = ctx.datasetSamples() != null ? ctx.datasetSamples() : List.of();
+        List<DatasetSample> datasetSamples = ctx.datasetSamples() != null ? ctx.datasetSamples() : Collections.emptyList();
 
-        int tableSize = Math.clamp(cfg.tableSize(), 2, 9);
+        int tableSize = Math.max(2, Math.min(9, cfg.tableSize()));
         long sb = Math.max(1L, cfg.smallBlind());
         long bb = Math.max(sb, cfg.bigBlind());
         long stack = Math.max(bb * 2L, cfg.startingStack());
         int sessionLength = Math.max(10, cfg.sessionLength());
-        int trainMcTrials = Math.clamp(cfg.trainMcTrials(), 0, 500);
+        int trainMcTrials = Math.max(0, Math.min(500, cfg.trainMcTrials()));
 
         String mode = normalizeMode(cfg.trainingMode());
         boolean runOffline = "OFFLINE_ONLY".equals(mode) || "OFFLINE_PRETRAIN_THEN_RL".equals(mode);
@@ -167,8 +168,8 @@ public final class NeuralTrainer {
             return baseModel.copySnapshot();
         }
         List<String> modelFeatures = FeatureExtractor.resolveFeatures(cfg.featureGroups());
-        int h1 = Math.clamp(cfg.hidden1(), 8, 1024);
-        int h2 = Math.clamp(cfg.hidden2(), 8, 1024);
+        int h1 = Math.max(8, Math.min(1024, cfg.hidden1()));
+        int h2 = Math.max(8, Math.min(1024, cfg.hidden2()));
         return new ActorCriticNetwork(
                 modelFeatures, h1, h2, FeatureExtractor.ACTION_COUNT,
                 cfg.allowDeepAllIn(), seed
@@ -176,7 +177,7 @@ public final class NeuralTrainer {
     }
 
     private static String normalizeMode(String mode) {
-        if (mode == null || mode.isBlank()) return "ONLINE_RL";
+        if (mode == null || mode.trim().isEmpty()) return "ONLINE_RL";
         String m = mode.trim().toUpperCase();
         return switch (m) {
             case "OFFLINE_ONLY", "OFFLINE_PRETRAIN_THEN_RL", "ONLINE_RL" -> m;

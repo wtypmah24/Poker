@@ -18,8 +18,6 @@ import java.util.Random;
  */
 public final class PokerMath {
     private static final int RANGE_REJECTION_ATTEMPTS = 3;
-    private static final double PREFLOP_TRASH_THRESHOLD = 0.25;
-    private static final double PREFLOP_TRASH_REJECT_PROB = 0.65;
     private static final double POSTFLOP_AIR_REJECT_TURN = 0.65;
     private static final double POSTFLOP_AIR_REJECT_RIVER_BET = 0.78;
 
@@ -57,7 +55,7 @@ public final class PokerMath {
             };
             if (gap <= 2 && hi < 12) score += 1.0;
         }
-        return Math.clamp(score / 14.0, 0.0, 1.0);
+        return Math.max(0.0, Math.min(1.0, score / 14.0));
     }
 
     /**
@@ -74,11 +72,11 @@ public final class PokerMath {
             case THREE_OF_A_KIND -> 0.72;
             case TWO_PAIR -> 0.64;
             case ONE_PAIR -> {
-                int pairVal = rank.primaryRanks().isEmpty() ? 7 : rank.primaryRanks().getFirst().value();
+                int pairVal = rank.primaryRanks().isEmpty() ? 7 : rank.primaryRanks().get(0).value();
                 yield 0.36 + (pairVal / 14.0) * 0.24;
             }
             case HIGH_CARD -> {
-                int highVal = rank.primaryRanks().isEmpty() ? 7 : rank.primaryRanks().getFirst().value();
+                int highVal = rank.primaryRanks().isEmpty() ? 7 : rank.primaryRanks().get(0).value();
                 yield 0.08 + (highVal / 14.0) * 0.16;
             }
         };
@@ -94,12 +92,21 @@ public final class PokerMath {
             int trials,
             Random rng
     ) {
-        return runMonteCarloEquity(hole, board, oppCount, trials, false, false, false, rng);
+        return runMonteCarloEquity(
+                hole,
+                board,
+                oppCount,
+                trials,
+                false,
+                false,
+                false,
+                0.24,
+                rng
+        );
     }
 
     /**
-     * Range-filtered Monte Carlo equity estimate that biases away from preflop trash and late-street air
-     * in serious pots or when facing a bet.
+     * Range-filtered Monte Carlo equity estimate using a neutral VPIP prior (24%).
      */
     public static double estimateRangeFilteredEquity(
             List<Card> hole,
@@ -110,7 +117,33 @@ public final class PokerMath {
             boolean facingBet,
             Random rng
     ) {
-        return runMonteCarloEquity(hole, board, oppCount, trials, true, seriousPot, facingBet, rng);
+        return runMonteCarloEquity(
+                hole,
+                board,
+                oppCount,
+                trials,
+                true,
+                seriousPot,
+                facingBet,
+                0.24,
+                rng
+        );
+    }
+
+    /**
+     * Range-filtered Monte Carlo equity estimate calibrated by observed opponent VPIP in [0, 1].
+     */
+    public static double estimateRangeFilteredEquity(
+            List<Card> hole,
+            List<Card> board,
+            int oppCount,
+            int trials,
+            boolean seriousPot,
+            boolean facingBet,
+            double oppVpip,
+            Random rng
+    ) {
+        return runMonteCarloEquity(hole, board, oppCount, trials, true, seriousPot, facingBet, oppVpip, rng);
     }
 
     private static double runMonteCarloEquity(
@@ -121,6 +154,7 @@ public final class PokerMath {
             boolean filterRanges,
             boolean seriousPot,
             boolean facingBet,
+            double oppVpip,
             Random rng
     ) {
         if (trials <= 0 || hole.size() < 2) {
@@ -160,6 +194,10 @@ public final class PokerMath {
             }
         }
 
+        double clampedVpip = Math.max(0.08, Math.min(0.65, oppVpip));
+        double preflopTrashCutoff = Math.max(0.14, Math.min(0.34, 0.38 - clampedVpip * 0.55));
+        double preflopTrashRejectProb = Math.max(0.35, Math.min(0.78, 0.80 - clampedVpip * 0.65));
+
         boolean filterPostflopAir = filterRanges && board.size() >= 4 && seriousPot;
         double airRejectProb = (board.size() == 5 && facingBet)
                 ? POSTFLOP_AIR_REJECT_RIVER_BET
@@ -167,7 +205,6 @@ public final class PokerMath {
         double scoreSum = 0.0;
 
         for (int t = 0; t < trials; t++) {
-            // Sample missing community cards into deck[0 .. boardMissing - 1]
             for (int i = 0; i < boardMissing; i++) {
                 swap(deck, i, i + rng.nextInt(deckLen - i));
             }
@@ -186,7 +223,8 @@ public final class PokerMath {
                 if (filterRanges) {
                     sampleFilteredOpponentHand(
                             deck, ptr, deckLen, oppCurrent, currentCount,
-                            seriousPot, filterPostflopAir, airRejectProb, rng
+                            seriousPot, preflopTrashCutoff, preflopTrashRejectProb,
+                            filterPostflopAir, airRejectProb, rng
                     );
                 } else {
                     swap(deck, ptr, ptr + rng.nextInt(deckLen - ptr));
@@ -216,7 +254,8 @@ public final class PokerMath {
 
     private static void sampleFilteredOpponentHand(
             Card[] deck, int ptr, int deckLen, Card[] oppCurrent, int currentCount,
-            boolean seriousPot, boolean filterPostflopAir, double airRejectProb, Random rng
+            boolean seriousPot, double trashCutoff, double trashRejectProb,
+            boolean filterPostflopAir, double airRejectProb, Random rng
     ) {
         for (int attempt = 0; attempt < RANGE_REJECTION_ATTEMPTS; attempt++) {
             swap(deck, ptr, ptr + rng.nextInt(deckLen - ptr));
@@ -224,7 +263,8 @@ public final class PokerMath {
 
             if (isHandPlausibleForRange(
                     deck[ptr], deck[ptr + 1], oppCurrent, currentCount,
-                    seriousPot, filterPostflopAir, airRejectProb, rng
+                    seriousPot, trashCutoff, trashRejectProb,
+                    filterPostflopAir, airRejectProb, rng
             )) {
                 return;
             }
@@ -233,11 +273,12 @@ public final class PokerMath {
 
     private static boolean isHandPlausibleForRange(
             Card cA, Card cB, Card[] oppCurrent, int currentCount,
-            boolean seriousPot, boolean filterPostflopAir, double airRejectProb, Random rng
+            boolean seriousPot, double trashCutoff, double trashRejectProb,
+            boolean filterPostflopAir, double airRejectProb, Random rng
     ) {
         if (seriousPot
-                && evaluatePreflopStrength(cA, cB) < PREFLOP_TRASH_THRESHOLD
-                && rng.nextDouble() < PREFLOP_TRASH_REJECT_PROB) {
+                && evaluatePreflopStrength(cA, cB) < trashCutoff
+                && rng.nextDouble() < trashRejectProb) {
             return false;
         }
         if (filterPostflopAir) {
@@ -331,6 +372,6 @@ public final class PokerMath {
         if (min >= max) {
             return min;
         }
-        return Math.clamp(value, min, max);
+        return Math.max(min, Math.min(max, value));
     }
 }

@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.view;
 
 import io.pokerplatform.engine.event.GameEvent;
+import java.util.ArrayList;
+import java.util.Collections;
 import io.pokerplatform.engine.game.PlayerAction;
 import io.pokerplatform.engine.game.TableConfig;
 import io.pokerplatform.engine.game.TableEngine;
@@ -23,9 +25,9 @@ public record HandReplay(
     }
 
     public HandReplay {
-        initialSeats = List.copyOf(initialSeats);
-        actions = List.copyOf(actions);
-        events = List.copyOf(events);
+        initialSeats = Collections.unmodifiableList(new ArrayList<>(initialSeats));
+        actions = Collections.unmodifiableList(new ArrayList<>(actions));
+        events = Collections.unmodifiableList(new ArrayList<>(events));
     }
 
     /**

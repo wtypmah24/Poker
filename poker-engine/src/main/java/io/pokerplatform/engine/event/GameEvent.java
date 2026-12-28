@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.event;
 
 import io.pokerplatform.engine.card.Card;
+import java.util.ArrayList;
+import java.util.Collections;
 import io.pokerplatform.engine.eval.HandCategory;
 import io.pokerplatform.engine.game.ActionType;
 import io.pokerplatform.engine.game.GamePhase;
@@ -56,7 +58,7 @@ public sealed interface GameEvent permits
             List<String> participantIds
     ) implements GameEvent {
         public HandStarted {
-            participantIds = List.copyOf(participantIds);
+            participantIds = Collections.unmodifiableList(new ArrayList<>(participantIds));
         }
     }
 
@@ -66,7 +68,7 @@ public sealed interface GameEvent permits
     /** Hole cards dealt to a player (private event — filter before broadcasting!). */
     record HoleCardsDealt(long sequenceNumber, long handNumber, String playerId, List<Card> cards) implements GameEvent {
         public HoleCardsDealt {
-            cards = List.copyOf(cards);
+            cards = Collections.unmodifiableList(new ArrayList<>(cards));
         }
     }
 
@@ -87,8 +89,8 @@ public sealed interface GameEvent permits
     /** Community cards dealt for Flop, Turn, or River. */
     record StreetDealt(long sequenceNumber, long handNumber, GamePhase phase, List<Card> newCards, List<Card> board) implements GameEvent {
         public StreetDealt {
-            newCards = List.copyOf(newCards);
-            board = List.copyOf(board);
+            newCards = Collections.unmodifiableList(new ArrayList<>(newCards));
+            board = Collections.unmodifiableList(new ArrayList<>(board));
         }
     }
 
@@ -107,8 +109,8 @@ public sealed interface GameEvent permits
             int score
     ) implements GameEvent {
         public ShowdownRevealed {
-            holeCards = List.copyOf(holeCards);
-            bestFive = List.copyOf(bestFive);
+            holeCards = Collections.unmodifiableList(new ArrayList<>(holeCards));
+            bestFive = Collections.unmodifiableList(new ArrayList<>(bestFive));
         }
     }
 
@@ -129,7 +131,7 @@ public sealed interface GameEvent permits
     /** Hand finished and chips settled. */
     record HandCompleted(long sequenceNumber, long handNumber, long totalPot, boolean reachedShowdown, List<String> winnerIds) implements GameEvent {
         public HandCompleted {
-            winnerIds = List.copyOf(winnerIds);
+            winnerIds = Collections.unmodifiableList(new ArrayList<>(winnerIds));
         }
     }
 }

@@ -14,7 +14,12 @@
     <packaging>jar</packaging>
 
     <name>Poker Engine</name>
-    <description>Pure Java 21 deterministic No-Limit Texas Hold'em engine with zero runtime dependencies.</description>
+    <description>Pure Java 17 deterministic No-Limit Texas Hold'em engine with zero runtime dependencies.</description>
+
+    <properties>
+        <java.version>17</java.version>
+        <maven.compiler.release>17</maven.compiler.release>
+    </properties>
 
     <dependencies>
         <!-- ZERO runtime dependencies by design. Only test dependencies below. -->

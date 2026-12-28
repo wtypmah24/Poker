@@ -1,6 +1,9 @@
 package io.pokerplatform.engine.game;
 
 import io.pokerplatform.engine.card.Card;
+import java.util.stream.Collectors;
+import java.util.Collections;
+import java.util.Arrays;
 import io.pokerplatform.engine.card.Deck;
 import io.pokerplatform.engine.eval.HandEvaluator;
 import io.pokerplatform.engine.eval.HandRank;
@@ -59,7 +62,7 @@ public final class TableEngine {
     // Hand replay tracking
     private boolean recordingHand = false;
     private int replayPrevButtonSeat = -1;
-    private List<HandReplay.InitialSeat> replayInitialSeats = List.of();
+    private List<HandReplay.InitialSeat> replayInitialSeats = Collections.emptyList();
     private final List<PlayerAction> replayActions = new ArrayList<>();
     private final List<GameEvent> replayEvents = new ArrayList<>();
     private HandReplay lastHandReplay;
@@ -115,7 +118,7 @@ public final class TableEngine {
 
     public void seatPlayer(int seatIndex, String playerId, String displayName, long buyIn, boolean isBot) {
         validateSeatIndex(seatIndex);
-        if (playerId == null || playerId.isBlank()) {
+        if (playerId == null || playerId.trim().isEmpty()) {
             throw new GameException("INVALID_PLAYER", "playerId must not be blank");
         }
         if (buyIn <= 0) {
@@ -127,7 +130,7 @@ public final class TableEngine {
         if (findSeatByPlayerId(playerId) != null) {
             throw new GameException("ALREADY_SEATED", "Player is already seated at this table");
         }
-        String safeName = (displayName == null || displayName.isBlank()) ? playerId : displayName;
+        String safeName = (displayName == null || displayName.trim().isEmpty()) ? playerId : displayName;
         SeatState seat = new SeatState(seatIndex, playerId, safeName, isBot, buyIn);
         if (phase.isHandInProgress()) {
             seat.status = PlayerStatus.SITTING_OUT;
@@ -296,7 +299,7 @@ public final class TableEngine {
         replayPrevButtonSeat = this.buttonSeat;
         replayInitialSeats = eligible.stream()
                 .map(s -> new HandReplay.InitialSeat(s.seatIndex, s.playerId, s.displayName, s.isBot, s.stack))
-                .toList();
+                .collect(Collectors.toList());
         replayActions.clear();
         replayEvents.clear();
 
@@ -322,7 +325,7 @@ public final class TableEngine {
             bigBlindSeat = findNextEligibleSeatAfter(smallBlindSeat);
         }
 
-        List<String> participantIds = eligible.stream().map(s -> s.playerId).toList();
+        List<String> participantIds = eligible.stream().map(s -> s.playerId).collect(Collectors.toList());
         recordingHand = true;
         emit(new GameEvent.HandStarted(
                 nextSeq(), handNumber, seed,
@@ -593,7 +596,7 @@ public final class TableEngine {
             long potWon = calculateTotalPot();
             winner.stack += potWon;
             emit(new GameEvent.PotAwarded(nextSeq(), handNumber, 0, potWon, winner.playerId, potWon, "Opponents folded"));
-            completeHand(false, List.of(winner.playerId));
+            completeHand(false, Collections.unmodifiableList(Arrays.asList(winner.playerId)));
             return;
         }
 
@@ -880,7 +883,7 @@ public final class TableEngine {
                 && !showdownHands.isEmpty();
 
         List<SeatView> seatViews = new ArrayList<>(seats.length);
-        List<Card> myCards = List.of();
+        List<Card> myCards = Collections.emptyList();
         HandEvaluator.CurrentHand myCurrentHand = null;
         LegalActions legal = LegalActions.none();
 
@@ -891,7 +894,7 @@ public final class TableEngine {
             }
             boolean isViewer = viewerPlayerId != null && viewerPlayerId.equals(seat.playerId);
             boolean showCards = isViewer || (revealAllShowdown && seat.status.isInHand());
-            List<Card> visibleCards = showCards ? new ArrayList<>(seat.holeCards) : List.of();
+            List<Card> visibleCards = showCards ? new ArrayList<>(seat.holeCards) : Collections.emptyList();
             if (isViewer) {
                 myCards = visibleCards;
                 if (phase != GamePhase.WAITING && seat.status.isInHand() && !seat.holeCards.isEmpty()) {
@@ -989,7 +992,7 @@ public final class TableEngine {
 
     public List<GameEvent> drainEvents() {
         if (pendingEvents.isEmpty()) {
-            return List.of();
+            return Collections.emptyList();
         }
         List<GameEvent> drained = new ArrayList<>(pendingEvents);
         pendingEvents.clear();

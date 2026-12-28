@@ -1,6 +1,8 @@
 package io.pokerplatform.nn;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
@@ -78,7 +80,7 @@ public final class ActorCriticNetwork {
     public ActorCriticNetwork(int inputDim, int hidden1, int hidden2, int actionDim, long seed) {
         this(
                 FeatureExtractor.CURRENT_FEATURES.subList(
-                        0, Math.clamp(inputDim, 1, FeatureExtractor.CURRENT_FEATURES.size())
+                        0, Math.max(1, Math.min(FeatureExtractor.CURRENT_FEATURES.size(), inputDim))
                 ),
                 hidden1, hidden2, actionDim, false, seed
         );
@@ -92,7 +94,7 @@ public final class ActorCriticNetwork {
             boolean allowDeepAllIn,
             long seed
     ) {
-        this.featureNames = List.copyOf(featureNames);
+        this.featureNames = Collections.unmodifiableList(new ArrayList<>(featureNames));
         this.inputDim = this.featureNames.size();
         this.hidden1 = hidden1;
         this.hidden2 = hidden2;
@@ -106,7 +108,7 @@ public final class ActorCriticNetwork {
     }
 
     private ActorCriticNetwork(NetworkCodec.Snapshot s) {
-        this.featureNames = List.copyOf(s.featureNames());
+        this.featureNames = Collections.unmodifiableList(new ArrayList<>(s.featureNames()));
         this.inputDim = this.featureNames.size();
         this.hidden1 = s.hidden1();
         this.hidden2 = s.hidden2();
@@ -240,7 +242,7 @@ public final class ActorCriticNetwork {
             // Critic update
             float valErr = fp.value() - step.rewardReturn();
             totalValueLoss += 0.5f * valErr * valErr;
-            float dVal = Math.clamp(valErr, -VALUE_ERR_CLIP, VALUE_ERR_CLIP);
+            float dVal = Math.max(-VALUE_ERR_CLIP, Math.min(VALUE_ERR_CLIP, valErr));
 
             criticGrad.gbOut[0] += dVal;
             float[] dca2 = new float[hidden2];
@@ -253,7 +255,7 @@ public final class ActorCriticNetwork {
             // Actor update
             float advantage = supervisedMode
                     ? (act == 0 ? SUPERVISED_ADV_FOLD : (act == 1 ? SUPERVISED_ADV_PASSIVE : SUPERVISED_ADV_AGGRO))
-                    : Math.clamp(step.rewardReturn() - fp.value(), -ADVANTAGE_CLIP, ADVANTAGE_CLIP);
+                    : Math.max(-ADVANTAGE_CLIP, Math.min(ADVANTAGE_CLIP, step.rewardReturn() - fp.value()));
             float logP = (float) Math.log(Math.max(LOG_EPS, probs[act]));
             totalPolicyLoss += -logP * advantage;
 

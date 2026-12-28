@@ -42,7 +42,7 @@ public final class ArchetypeBots {
         }
 
         public static Optional<Archetype> fromName(String raw) {
-            if (raw == null || raw.isBlank()) {
+            if (raw == null || raw.trim().isEmpty()) {
                 return Optional.empty();
             }
             try {

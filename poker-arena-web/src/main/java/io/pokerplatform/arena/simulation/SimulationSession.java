@@ -7,12 +7,12 @@ import io.pokerplatform.arena.model.SimulationSummary.BotSimulationStats;
 import io.pokerplatform.arena.model.SimulationSummary.ChartSeries;
 import io.pokerplatform.arena.repository.DatasetRepository;
 import io.pokerplatform.arena.simulation.DatasetCollector.PendingDecision;
+import io.pokerplatform.bots.HandEventObserver;
 import io.pokerplatform.bots.PokerBot;
 import io.pokerplatform.engine.event.GameEvent;
 import io.pokerplatform.engine.game.GamePhase;
 import io.pokerplatform.engine.game.TableEngine;
 import io.pokerplatform.engine.stats.TelemetryTracker;
-import io.pokerplatform.nn.NeuralPokerBot;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -103,8 +103,8 @@ final class SimulationSession {
                 events, winners, decisions
         );
         for (PokerBot bot : botMap.values()) {
-            if (bot instanceof NeuralPokerBot nb) {
-                nb.observeHandEvents(currentBb, events);
+            if (bot instanceof HandEventObserver observer) {
+                observer.observeHandEvents(currentBb, events);
             }
         }
         return new HandOutcome(preHandStacks, events);

@@ -1,5 +1,6 @@
 package io.pokerplatform.nn;
 
+import io.pokerplatform.bots.HandEventObserver;
 import io.pokerplatform.bots.PokerBot;
 import io.pokerplatform.engine.event.GameEvent;
 import io.pokerplatform.engine.game.ActionType;
@@ -131,8 +132,8 @@ final class OnlineRlTrainer {
                 trainTracker.observeHandEvents(bb, events);
             }
             for (PokerBot opp : opponents.values()) {
-                if (opp instanceof NeuralPokerBot nb) {
-                    nb.observeHandEvents(bb, events);
+                if (opp instanceof HandEventObserver observer) {
+                    observer.observeHandEvents(bb, events);
                 }
             }
 
@@ -165,7 +166,7 @@ final class OnlineRlTrainer {
             } else if (!isStage1 && s2Hands > 0 && (h - s1Hands) % snapshotInterval == 0) {
                 selfPlayPool.add(net.copySnapshot());
                 while (selfPlayPool.size() > poolSize) {
-                    selfPlayPool.removeFirst();
+                    selfPlayPool.remove(0);
                 }
             }
 

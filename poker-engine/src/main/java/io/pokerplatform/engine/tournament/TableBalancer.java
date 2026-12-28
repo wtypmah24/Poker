@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.tournament;
 
 import java.util.ArrayList;
+import java.util.stream.Collectors;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
@@ -36,7 +38,7 @@ public final class TableBalancer {
      */
     public static BalancePlan plan(List<TableLoad> tables, int maxSeatsPerTable) {
         if (tables == null || tables.size() <= 1) {
-            return new BalancePlan(List.of(), List.of());
+            return new BalancePlan(Collections.emptyList(), Collections.emptyList());
         }
 
         int totalPlayers = tables.stream().mapToInt(TableLoad::activePlayers).sum();
@@ -50,13 +52,13 @@ public final class TableBalancer {
             List<TableLoad> breakCandidates = tables.stream()
                     .filter(t -> !t.handInProgress())
                     .sorted(Comparator.comparingInt(TableLoad::activePlayers))
-                    .toList();
+                    .collect(Collectors.toList());
             if (!breakCandidates.isEmpty()) {
                 TableLoad victim = breakCandidates.get(0);
                 List<TableLoad> targets = tables.stream()
                         .filter(t -> !t.tableId().equals(victim.tableId()))
                         .sorted(Comparator.comparingInt(TableLoad::activePlayers))
-                        .toList();
+                        .collect(Collectors.toList());
                 int capacity = targets.stream().mapToInt(TableLoad::openSeats).sum();
                 if (capacity >= victim.activePlayers()) {
                     toBreak.add(new BreakInstruction(victim.tableId()));

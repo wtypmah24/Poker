@@ -1,6 +1,7 @@
 package io.pokerplatform.bots;
 
 import io.pokerplatform.engine.game.GamePhase;
+import java.util.stream.Collectors;
 import io.pokerplatform.engine.game.PlayerAction;
 import io.pokerplatform.engine.game.TableConfig;
 import io.pokerplatform.engine.game.TableEngine;
@@ -115,7 +116,7 @@ public final class ArenaRunner {
                     return new BotStats(b.id(), b.name(), b.style(), net, bb100, handsWon.getOrDefault(b.id(), 0));
                 })
                 .sorted((a, b) -> Long.compare(b.netChips(), a.netChips()))
-                .toList();
+                .collect(Collectors.toList());
 
         return new ArenaResult(handCount, elapsedMs, hps, stats);
     }

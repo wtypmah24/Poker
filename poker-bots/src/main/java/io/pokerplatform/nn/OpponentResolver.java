@@ -1,6 +1,7 @@
 package io.pokerplatform.nn;
 
 import io.pokerplatform.bots.BotRegistry;
+import java.nio.file.Paths;
 import io.pokerplatform.bots.GtoMathBot;
 import io.pokerplatform.bots.PokerBot;
 import io.pokerplatform.bots.RuleBasedBot;
@@ -54,7 +55,7 @@ final class OpponentResolver {
             acc += Math.max(0.1, s.weight());
             if (r <= acc) return s;
         }
-        return specs.getLast();
+        return specs.get(specs.size() - 1);
     }
 
     static PokerBot defaultCreateOpponent(OpponentSpec spec, String playerId, long seed) {
@@ -65,9 +66,9 @@ final class OpponentResolver {
                     .map(arch -> ArchetypeBots.create(arch, playerId, spec.name(), seed))
                     .orElseGet(() -> BotRegistry.create("BALANCED", playerId, spec.name(), seed));
         }
-        if ("MODEL".equals(source) && spec.modelFile() != null && !spec.modelFile().isBlank()) {
+        if ("MODEL".equals(source) && spec.modelFile() != null && !spec.modelFile().trim().isEmpty()) {
             try {
-                Path p = Path.of("models", spec.modelFile());
+                Path p = Paths.get("models", spec.modelFile());
                 if (Files.isRegularFile(p)) {
                     ActorCriticNetwork net = ActorCriticNetwork.load(p);
                     return BotRegistry.createNeural(playerId, spec.name(), net, 0.45f, seed);
@@ -80,7 +81,7 @@ final class OpponentResolver {
     }
 
     static ActorCriticNetwork tryLoadV2Model() {
-        Path p = Path.of("models", "AlphaHoldem-v2.nn");
+        Path p = Paths.get("models", "AlphaHoldem-v2.nn");
         if (Files.isRegularFile(p)) {
             try {
                 return ActorCriticNetwork.load(p);
@@ -99,7 +100,7 @@ final class OpponentResolver {
             ActorCriticNetwork v2TrapperAnchor,
             long seed
     ) {
-        String key = (oppType == null || oppType.isBlank()) ? "ADAPTIVE_LEAGUE" : oppType.toUpperCase();
+        String key = (oppType == null || oppType.trim().isEmpty()) ? "ADAPTIVE_LEAGUE" : oppType.toUpperCase();
         return switch (key) {
             case "ADAPTIVE_LEAGUE" -> createAdaptiveLeagueSeat(oppId, sessionIdx, seat, v2TrapperAnchor, seed);
             case "MIXED_PRO" -> switch (seat % 4) {

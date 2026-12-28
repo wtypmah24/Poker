@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.view;
 
 import io.pokerplatform.engine.card.Card;
+import java.util.ArrayList;
+import java.util.Collections;
 import io.pokerplatform.engine.eval.HandEvaluator;
 import io.pokerplatform.engine.game.GamePhase;
 import io.pokerplatform.engine.game.LegalActions;
@@ -37,12 +39,12 @@ public record PlayerView(
         List<String> winnerIds
 ) {
     public PlayerView {
-        pots = List.copyOf(pots);
-        communityCards = List.copyOf(communityCards);
-        myHoleCards = List.copyOf(myHoleCards);
-        seats = List.copyOf(seats);
-        showdownHands = List.copyOf(showdownHands);
-        winnerIds = List.copyOf(winnerIds);
+        pots = Collections.unmodifiableList(new ArrayList<>(pots));
+        communityCards = Collections.unmodifiableList(new ArrayList<>(communityCards));
+        myHoleCards = Collections.unmodifiableList(new ArrayList<>(myHoleCards));
+        seats = Collections.unmodifiableList(new ArrayList<>(seats));
+        showdownHands = Collections.unmodifiableList(new ArrayList<>(showdownHands));
+        winnerIds = Collections.unmodifiableList(new ArrayList<>(winnerIds));
     }
 
     public boolean isMyTurn() {

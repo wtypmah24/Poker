@@ -1,5 +1,6 @@
 package io.pokerplatform.nn;
 
+import io.pokerplatform.bots.HandEventObserver;
 import io.pokerplatform.bots.PokerBot;
 import io.pokerplatform.engine.event.GameEvent;
 import io.pokerplatform.engine.game.ActionType;
@@ -14,7 +15,7 @@ import java.util.Random;
  * Neural poker bot backed by {@link ActorCriticNetwork} with live HUD opponent tracking
  * and opponent archetype classification.
  */
-public final class NeuralPokerBot implements PokerBot {
+public final class NeuralPokerBot implements PokerBot, HandEventObserver {
     public record DecisionStep(ActorCriticNetwork.ForwardPass forward, int actionBucket) {
     }
 
@@ -80,6 +81,7 @@ public final class NeuralPokerBot implements PokerBot {
         return needsOpponentHud;
     }
 
+    @Override
     public void observeHandEvents(long bigBlind, List<GameEvent> events) {
         if (needsOpponentHud) {
             opponentTracker.observeHandEvents(bigBlind, events);
