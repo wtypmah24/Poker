@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.stats;
 
 import io.pokerplatform.engine.event.GameEvent;
+import java.util.stream.Collectors;
+import java.util.Collections;
 import io.pokerplatform.engine.game.ActionType;
 import io.pokerplatform.engine.game.GamePhase;
 
@@ -76,10 +78,10 @@ public final class TelemetryTracker {
     private int totalShowdowns = 0;
 
     public void registerPlayer(String playerId, String displayName) {
-        if (playerId == null || playerId.isBlank()) {
+        if (playerId == null || playerId.trim().isEmpty()) {
             return;
         }
-        String safeName = (displayName == null || displayName.isBlank()) ? playerId : displayName;
+        String safeName = (displayName == null || displayName.trim().isEmpty()) ? playerId : displayName;
         PlayerCounter counter = counters.get(playerId);
         if (counter == null) {
             counters.put(playerId, new PlayerCounter(safeName));
@@ -318,7 +320,7 @@ public final class TelemetryTracker {
         if (c == null) {
             return HudStats.empty(playerId, fallbackDisplayName != null ? fallbackDisplayName : playerId);
         }
-        String name = (fallbackDisplayName != null && !fallbackDisplayName.isBlank())
+        String name = (fallbackDisplayName != null && !fallbackDisplayName.trim().isEmpty())
                 ? fallbackDisplayName
                 : c.displayName;
         int hp = c.handsPlayed;
@@ -365,16 +367,16 @@ public final class TelemetryTracker {
     public List<CategoryStat> buildCategoryStats() {
         int total = winningCategories.values().stream().mapToInt(Integer::intValue).sum();
         if (total == 0) {
-            return List.of();
+            return Collections.emptyList();
         }
         return winningCategories.entrySet().stream()
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
                 .map(e -> new CategoryStat(e.getKey(), e.getValue(), round2((e.getValue() * 100.0) / total)))
-                .toList();
+                .collect(Collectors.toList());
     }
 
     public List<BigPotEntry> buildTopPots() {
-        return List.copyOf(topPots);
+        return Collections.unmodifiableList(new ArrayList<>(topPots));
     }
 
     public static double pct(int num, int den) {

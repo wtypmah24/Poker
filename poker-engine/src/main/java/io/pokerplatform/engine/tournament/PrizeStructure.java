@@ -1,6 +1,7 @@
 package io.pokerplatform.engine.tournament;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -12,7 +13,7 @@ public final class PrizeStructure {
 
     public static List<Payout> calculate(int playerCount, long totalPrizePool) {
         if (playerCount <= 0 || totalPrizePool < 0) {
-            return List.of();
+            return Collections.emptyList();
         }
 
         double[] percentages;

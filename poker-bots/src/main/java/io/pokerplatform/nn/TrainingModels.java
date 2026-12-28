@@ -1,6 +1,8 @@
 package io.pokerplatform.nn;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Map;
 
 public final class TrainingModels {
@@ -20,11 +22,11 @@ public final class TrainingModels {
             String modelFile
     ) {
         public OpponentSpec {
-            weight = Double.isFinite(weight) ? Math.clamp(weight, 0.1, 100.0) : 1.0;
-            source = (source == null || source.isBlank()) ? "BUILTIN" : source.trim().toUpperCase();
-            type = (type == null || type.isBlank()) ? "GTO_MATH" : type.trim().toUpperCase();
-            id = (id == null || id.isBlank()) ? (source + ":" + (modelFile != null && !modelFile.isBlank() ? modelFile : type)) : id.trim();
-            name = (name == null || name.isBlank()) ? id : name.trim();
+            weight = Double.isFinite(weight) ? Math.max(0.1, Math.min(100.0, weight)) : 1.0;
+            source = (source == null || source.trim().isEmpty()) ? "BUILTIN" : source.trim().toUpperCase();
+            type = (type == null || type.trim().isEmpty()) ? "GTO_MATH" : type.trim().toUpperCase();
+            id = (id == null || id.trim().isEmpty()) ? (source + ":" + (modelFile != null && !modelFile.trim().isEmpty() ? modelFile : type)) : id.trim();
+            name = (name == null || name.trim().isEmpty()) ? id : name.trim();
         }
     }
 
@@ -40,13 +42,13 @@ public final class TrainingModels {
             double minPotBb
     ) {
         public static DatasetFilter empty() {
-            return new DatasetFilter(List.of(), List.of(), List.of(), false, false, 0.0);
+            return new DatasetFilter(Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), false, false, 0.0);
         }
 
         public DatasetFilter {
-            datasetIds = datasetIds == null ? List.of() : List.copyOf(datasetIds);
-            playerNames = playerNames == null ? List.of() : List.copyOf(playerNames);
-            phases = phases == null ? List.of() : List.copyOf(phases);
+            datasetIds = datasetIds == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(datasetIds));
+            playerNames = playerNames == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(playerNames));
+            phases = phases == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(phases));
             minPotBb = Double.isFinite(minPotBb) ? Math.max(0.0, minPotBb) : 0.0;
         }
     }
@@ -227,8 +229,8 @@ public final class TrainingModels {
                     stage1Hands, stage2Hands, learningRate, entropyCoef,
                     evalInterval, evalHands, stage1Opponent, imitationWarmup, seed,
                     10L, 20L, 2000L, 150,
-                    false, null, List.of(),
-                    List.of(), List.of(), null,
+                    false, null, Collections.emptyList(),
+                    Collections.emptyList(), Collections.emptyList(), null,
                     0.33, 0.70, 0.85, 0.50, 64,
                     0.40, 6, 0, 0.55,
                     0.25, 2.0, 0.35, 1e-4, 0.003,

@@ -13,13 +13,13 @@ import java.util.Map;
 @Controller
 public class SpaController {
 
-    @GetMapping("/api/health")
+    @GetMapping({"/api/health", "/poker/api/health"})
     @ResponseBody
     public ResponseEntity<Map<String, Object>> health() {
         return ResponseEntity.ok(Map.of("status", "UP", "service", "texas-holdem-poker"));
     }
 
-    @GetMapping({"/lobby", "/table/{id}", "/tournament/{id}", "/arena"})
+    @GetMapping({"/lobby", "/table/{id}", "/tournament/{id}", "/arena", "/poker", "/poker/"})
     public String forwardToSpa() {
         return "forward:/index.html";
     }

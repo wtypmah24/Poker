@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.view;
 
 import io.pokerplatform.engine.card.Card;
+import java.util.ArrayList;
+import java.util.Collections;
 import io.pokerplatform.engine.game.GamePhase;
 import io.pokerplatform.engine.game.PlayerStatus;
 import io.pokerplatform.engine.game.Pot;
@@ -46,15 +48,15 @@ public record TableSnapshot(
             long lastActionAmount
     ) {
         public FullSeatSnapshot {
-            holeCards = List.copyOf(holeCards);
+            holeCards = Collections.unmodifiableList(new ArrayList<>(holeCards));
         }
     }
 
     public TableSnapshot {
-        pots = List.copyOf(pots);
-        communityCards = List.copyOf(communityCards);
-        seats = List.copyOf(seats);
-        showdownHands = List.copyOf(showdownHands);
-        winnerIds = List.copyOf(winnerIds);
+        pots = Collections.unmodifiableList(new ArrayList<>(pots));
+        communityCards = Collections.unmodifiableList(new ArrayList<>(communityCards));
+        seats = Collections.unmodifiableList(new ArrayList<>(seats));
+        showdownHands = Collections.unmodifiableList(new ArrayList<>(showdownHands));
+        winnerIds = Collections.unmodifiableList(new ArrayList<>(winnerIds));
     }
 }

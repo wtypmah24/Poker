@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.view;
 
 import io.pokerplatform.engine.card.Card;
+import java.util.ArrayList;
+import java.util.Collections;
 import io.pokerplatform.engine.eval.HandCategory;
 
 import java.util.List;
@@ -17,7 +19,7 @@ public record ShowdownHand(
         long totalWon
 ) {
     public ShowdownHand {
-        holeCards = List.copyOf(holeCards);
-        bestFive = List.copyOf(bestFive);
+        holeCards = Collections.unmodifiableList(new ArrayList<>(holeCards));
+        bestFive = Collections.unmodifiableList(new ArrayList<>(bestFive));
     }
 }

@@ -74,7 +74,7 @@ class NeuralTrainerConfigTest {
         assertEquals(12, net.hidden2);
         assertTrue(net.allowDeepAllIn);
         assertFalse(updates.isEmpty());
-        TrainingProgress last = updates.getLast();
+        TrainingProgress last = updates.get(updates.size() - 1);
         assertEquals("COMPLETED", last.status());
         assertEquals(100, last.handsCompleted());
     }
@@ -105,7 +105,7 @@ class NeuralTrainerConfigTest {
         var offlineCtx = new NeuralTrainer.TrainingContext(null, samples, NeuralTrainer::defaultCreateOpponent);
         ActorCriticNetwork bcNet = NeuralTrainer.train(offlineCfg, offlineCtx, new AtomicBoolean(false), offlineUpdates::add);
 
-        TrainingProgress offlineLast = offlineUpdates.getLast();
+        TrainingProgress offlineLast = offlineUpdates.get(offlineUpdates.size() - 1);
         assertEquals("COMPLETED", offlineLast.status());
         assertEquals(2, offlineLast.datasetEpochsCompleted());
         assertEquals(120, offlineLast.datasetSamplesUsed());
@@ -136,7 +136,7 @@ class NeuralTrainerConfigTest {
         assertEquals(bcNet.inputDim, ftNet.inputDim);
         assertEquals(bcNet.hidden1, ftNet.hidden1);
         assertEquals(bcNet.hidden2, ftNet.hidden2);
-        TrainingProgress hybridLast = hybridUpdates.getLast();
+        TrainingProgress hybridLast = hybridUpdates.get(hybridUpdates.size() - 1);
         assertEquals("COMPLETED", hybridLast.status());
         assertEquals(1, hybridLast.datasetEpochsCompleted());
         assertEquals(60, hybridLast.handsCompleted());
@@ -151,6 +151,6 @@ class NeuralTrainerConfigTest {
         List<TrainingProgress> updates = new ArrayList<>();
         ActorCriticNetwork net = NeuralTrainer.train(cfg, new AtomicBoolean(false), updates::add);
         assertEquals(FeatureExtractor.FEATURE_DIM, net.inputDim);
-        assertEquals("COMPLETED", updates.getLast().status());
+        assertEquals("COMPLETED", updates.get(updates.size() - 1).status());
     }
 }

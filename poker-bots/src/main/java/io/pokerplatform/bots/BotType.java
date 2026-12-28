@@ -41,7 +41,7 @@ public enum BotType {
     }
 
     public static BotType fromString(String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (raw == null || raw.trim().isEmpty()) {
             return BALANCED;
         }
         try {

@@ -2,18 +2,21 @@ package io.pokerplatform.engine.tournament;
 
 import java.util.List;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Arrays;
 /**
  * Ordered blind schedule for tournaments with reusable presets.
  */
 public record BlindStructure(String name, List<BlindLevel> levels) {
     public BlindStructure {
-        if (name == null || name.isBlank()) {
+        if (name == null || name.trim().isEmpty()) {
             throw new IllegalArgumentException("name must not be blank");
         }
         if (levels == null || levels.isEmpty()) {
             throw new IllegalArgumentException("levels must not be empty");
         }
-        levels = List.copyOf(levels);
+        levels = Collections.unmodifiableList(new ArrayList<>(levels));
     }
 
     public BlindLevel levelAt(int zeroBasedIndex) {
@@ -22,7 +25,7 @@ public record BlindStructure(String name, List<BlindLevel> levels) {
     }
 
     public static BlindStructure standard(int durationSeconds) {
-        return new BlindStructure("Standard", List.of(
+        return new BlindStructure("Standard", Collections.unmodifiableList(Arrays.asList(
                 new BlindLevel(1, 10, 20, 0, durationSeconds),
                 new BlindLevel(2, 15, 30, 0, durationSeconds),
                 new BlindLevel(3, 25, 50, 0, durationSeconds),
@@ -35,7 +38,7 @@ public record BlindStructure(String name, List<BlindLevel> levels) {
                 new BlindLevel(10, 500, 1000, 100, durationSeconds),
                 new BlindLevel(11, 800, 1600, 200, durationSeconds),
                 new BlindLevel(12, 1200, 2400, 300, durationSeconds)
-        ));
+        )));
     }
 
     public static BlindStructure turbo() {

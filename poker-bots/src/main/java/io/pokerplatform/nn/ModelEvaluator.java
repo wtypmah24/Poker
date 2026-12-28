@@ -1,6 +1,7 @@
 package io.pokerplatform.nn;
 
 import io.pokerplatform.bots.GtoMathBot;
+import io.pokerplatform.bots.HandEventObserver;
 import io.pokerplatform.bots.PokerBot;
 import io.pokerplatform.bots.RuleBasedBot;
 import io.pokerplatform.engine.event.GameEvent;
@@ -118,7 +119,11 @@ final class ModelEvaluator {
                 }
 
                 List<GameEvent> events = engine.drainEvents();
-                nnBot.observeHandEvents(bb, events);
+                for (PokerBot bot : bots.values()) {
+                    if (bot instanceof HandEventObserver observer) {
+                        observer.observeHandEvents(bb, events);
+                    }
+                }
 
                 boolean didVpip = false;
                 boolean didPfr = false;

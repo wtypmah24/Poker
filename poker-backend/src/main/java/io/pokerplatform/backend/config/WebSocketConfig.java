@@ -17,6 +17,6 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(handler, "/poker/ws").setAllowedOriginPatterns("*");
+        registry.addHandler(handler, "/poker/ws", "/ws").setAllowedOriginPatterns("*");
     }
 }

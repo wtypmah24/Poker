@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.view;
 
 import io.pokerplatform.engine.card.Card;
+import java.util.ArrayList;
+import java.util.Collections;
 import io.pokerplatform.engine.game.PlayerStatus;
 
 import java.util.List;
@@ -29,6 +31,6 @@ public record SeatView(
         long lastActionAmount
 ) {
     public SeatView {
-        holeCards = holeCards == null ? List.of() : List.copyOf(holeCards);
+        holeCards = holeCards == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(holeCards));
     }
 }

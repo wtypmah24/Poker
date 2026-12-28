@@ -54,6 +54,6 @@ public final class ConfigurableBot implements PokerBot {
     }
 
     private static double clamp01(double v) {
-        return Math.clamp(v, 0.05, 0.95);
+        return Math.max(0.05, Math.min(0.95, v));
     }
 }

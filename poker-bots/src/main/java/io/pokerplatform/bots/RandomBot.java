@@ -79,7 +79,7 @@ public final class RandomBot implements PokerBot {
         if (max <= min) {
             return min;
         }
-        long potCap = Math.clamp(pot + min, min, max);
+        long potCap = Math.max(min, Math.min(max, pot + min));
         long span = potCap - min;
         return span <= 0 ? min : min + random.nextLong(span + 1);
     }

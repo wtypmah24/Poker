@@ -13,7 +13,7 @@ public record TableConfig(
         boolean allowRebuy
 ) {
     public TableConfig {
-        if (tableId == null || tableId.isBlank()) {
+        if (tableId == null || tableId.trim().isEmpty()) {
             throw new IllegalArgumentException("tableId must not be blank");
         }
         if (maxSeats < 2 || maxSeats > 10) {

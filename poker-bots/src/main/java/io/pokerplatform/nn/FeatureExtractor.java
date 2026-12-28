@@ -1,6 +1,7 @@
 package io.pokerplatform.nn;
 
 import io.pokerplatform.bots.PokerMath;
+import java.util.stream.Collectors;
 import io.pokerplatform.engine.card.Card;
 import io.pokerplatform.engine.eval.HandCategory;
 import io.pokerplatform.engine.eval.HandEvaluator;
@@ -193,14 +194,14 @@ public final class FeatureExtractor {
 
     public static final List<String> CURRENT_FEATURES = Arrays.stream(Feature.values())
             .map(f -> f.key)
-            .toList();
+            .collect(Collectors.toList());
 
     public static final int FEATURE_DIM = CURRENT_FEATURES.size();
 
     /**
      * Schema for legacy v1 models (36 features).
      */
-    public static final List<String> V1_FEATURES = List.of(
+    public static final List<String> V1_FEATURES = Collections.unmodifiableList(Arrays.asList(
             Feature.PHASE_PREFLOP.key, Feature.PHASE_FLOP.key, Feature.PHASE_TURN.key, Feature.PHASE_RIVER.key,
             Feature.HOLE_HI_RANK.key, Feature.HOLE_LO_RANK.key, Feature.HOLE_PAIRED.key, Feature.HOLE_SUITED.key,
             Feature.HOLE_GAP.key, Feature.HOLE_PREFLOP_STRENGTH.key, Feature.HOLE_CONNECTED.key,
@@ -211,7 +212,7 @@ public final class FeatureExtractor {
             Feature.STACK_MY_BB.key, Feature.POT_BB.key, Feature.BET_TO_CALL_BB.key, Feature.BET_POT_ODDS.key,
             Feature.STACK_SPR.key, Feature.BET_STREET_CONTRIB_BB.key, Feature.LEGAL_CAN_CALL.key, Feature.LEGAL_CAN_AGGRO.key,
             Feature.TABLE_IN_HAND_RATIO.key, Feature.TABLE_ACTIVE_RATIO.key, Feature.POS_DIST_FROM_BTN.key
-    );
+    ));
 
     public static final Map<String, List<String>> FEATURE_GROUPS = buildFeatureGroups();
 
@@ -226,7 +227,7 @@ public final class FeatureExtractor {
             List<String> keys = Arrays.stream(Feature.values())
                     .filter(feat -> feat.group == fg)
                     .map(feat -> feat.key)
-                    .toList();
+                    .collect(Collectors.toList());
             groups.put(fg.id, keys);
         }
         return Collections.unmodifiableMap(groups);
@@ -251,7 +252,7 @@ public final class FeatureExtractor {
                 resolved.addAll(feats);
             }
         }
-        return resolved.isEmpty() ? CURRENT_FEATURES : List.copyOf(resolved);
+        return resolved.isEmpty() ? CURRENT_FEATURES : Collections.unmodifiableList(new ArrayList<>(resolved));
     }
 
     public static int[] buildIndexMap(List<String> modelFeatures) {

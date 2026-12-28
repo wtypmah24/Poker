@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.game;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 import java.util.TreeSet;
 
@@ -37,7 +39,7 @@ public final class PotCalculator {
                     allIds.add(c.playerId());
                 }
             }
-            return totalDead > 0 ? List.of(new Pot(totalDead, allIds)) : List.of();
+            return totalDead > 0 ? Collections.unmodifiableList(Arrays.asList(new Pot(totalDead, allIds))) : Collections.emptyList();
         }
 
         List<Pot> pots = new ArrayList<>(levels.size());
@@ -55,8 +57,8 @@ public final class PotCalculator {
             }
             if (potAmount > 0 && !eligible.isEmpty()) {
                 // Merge adjacent pots if they have identical eligible players (optimization & cleaner display)
-                if (!pots.isEmpty() && pots.getLast().eligiblePlayerIds().equals(eligible)) {
-                    Pot prev = pots.removeLast();
+                if (!pots.isEmpty() && pots.get(pots.size() - 1).eligiblePlayerIds().equals(eligible)) {
+                    Pot prev = pots.remove(pots.size() - 1);
                     pots.add(new Pot(prev.amount() + potAmount, eligible));
                 } else {
                     pots.add(new Pot(potAmount, eligible));
@@ -73,7 +75,7 @@ public final class PotCalculator {
             }
         }
         if (extraDead > 0 && !pots.isEmpty()) {
-            Pot last = pots.removeLast();
+            Pot last = pots.remove(pots.size() - 1);
             pots.add(new Pot(last.amount() + extraDead, last.eligiblePlayerIds()));
         }
 

@@ -1,6 +1,8 @@
 package io.pokerplatform.engine.eval;
 
 import io.pokerplatform.engine.card.Card;
+import java.util.ArrayList;
+import java.util.Collections;
 import io.pokerplatform.engine.card.Rank;
 
 import java.util.List;
@@ -21,8 +23,8 @@ public record HandRank(
 
     public HandRank {
         Objects.requireNonNull(category, "category must not be null");
-        primaryRanks = List.copyOf(primaryRanks);
-        bestFive = List.copyOf(bestFive);
+        primaryRanks = Collections.unmodifiableList(new ArrayList<>(primaryRanks));
+        bestFive = Collections.unmodifiableList(new ArrayList<>(bestFive));
         Objects.requireNonNull(description, "description must not be null");
     }
 

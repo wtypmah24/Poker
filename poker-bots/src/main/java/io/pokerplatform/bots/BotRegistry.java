@@ -1,6 +1,7 @@
 package io.pokerplatform.bots;
 
 import io.pokerplatform.nn.ActorCriticNetwork;
+import java.nio.file.Paths;
 import io.pokerplatform.nn.NeuralPokerBot;
 
 import java.io.IOException;
@@ -9,31 +10,82 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 /**
  * Central registry and factory for all poker bots (heuristic, custom-tuned, random, and neural).
  */
 public final class BotRegistry {
-    public record BotDescriptor(String type, String label, String style, String description) {
+    /**
+     * Standard POJO (with legacy record-style accessors) for Android D8/Jackson compatibility.
+     */
+    public static final class BotDescriptor {
+        private final String type;
+        private final String label;
+        private final String style;
+        private final String description;
+
+        public BotDescriptor(String type, String label, String style, String description) {
+            this.type = type;
+            this.label = label;
+            this.style = style;
+            this.description = description;
+        }
+
+        public String getType() { return type; }
+        public String getLabel() { return label; }
+        public String getStyle() { return style; }
+        public String getDescription() { return description; }
+
+        public String type() { return type; }
+        public String label() { return label; }
+        public String style() { return style; }
+        public String description() { return description; }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof BotDescriptor that)) return false;
+            return Objects.equals(type, that.type)
+                    && Objects.equals(label, that.label)
+                    && Objects.equals(style, that.style)
+                    && Objects.equals(description, that.description);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(type, label, style, description);
+        }
+
+        @Override
+        public String toString() {
+            return "BotDescriptor{type='" + type + "', label='" + label + "'}";
+        }
     }
 
-    private static final List<String> BOT_NAMES = List.of(
+    private static final List<String> BOT_NAMES = Collections.unmodifiableList(Arrays.asList(
             "Atlas", "Nova", "Vega", "Orion", "Cipher", "Echo", "Kestrel", "Boreal",
             "Lyra", "Pulse", "Quasar", "Solstice", "Cobalt", "Apex", "Nimbus", "Vector"
-    );
+    ));
     private static final AtomicInteger NAME_COUNTER = new AtomicInteger(0);
 
-    private static final List<BotDescriptor> BUILT_IN_DESCRIPTORS = Arrays.stream(BotType.values())
-            .filter(BotType::isBuiltIn)
-            .map(BotType::toDescriptor)
-            .toList();
+    private static final List<BotDescriptor> BUILT_IN_DESCRIPTORS = Collections.unmodifiableList(
+            Arrays.stream(BotType.values())
+                    .filter(BotType::isBuiltIn)
+                    .map(BotType::toDescriptor)
+                    .collect(Collectors.toList())
+    );
 
-    private static final List<BotDescriptor> ALL_DESCRIPTORS = Arrays.stream(BotType.values())
-            .map(BotType::toDescriptor)
-            .toList();
+    private static final List<BotDescriptor> ALL_DESCRIPTORS = Collections.unmodifiableList(
+            Arrays.stream(BotType.values())
+                    .map(BotType::toDescriptor)
+                    .collect(Collectors.toList())
+    );
 
     private static volatile ActorCriticNetwork cachedNeuralNetwork;
 
@@ -53,7 +105,7 @@ public final class BotRegistry {
     }
 
     public static PokerBot create(BotType botType, String id, String preferredName, long seed) {
-        String baseName = (preferredName == null || preferredName.isBlank())
+        String baseName = (preferredName == null || preferredName.trim().isEmpty())
                 ? nextBotName()
                 : preferredName;
         String displayName = (baseName.contains("(") || baseName.contains("["))
@@ -136,7 +188,7 @@ public final class BotRegistry {
     }
 
     private static ActorCriticNetwork loadBestNeuralNetwork() {
-        Path modelsDir = Path.of("models");
+        Path modelsDir = Paths.get("models");
         if (Files.isDirectory(modelsDir)) {
             try (var stream = Files.list(modelsDir)) {
                 Path latest = stream

@@ -1,6 +1,7 @@
 package io.pokerplatform.nn;
 
 import io.pokerplatform.nn.ModelEvaluator.EvalStats;
+import java.util.Collections;
 import io.pokerplatform.nn.TrainingModels.EvalCheckpoint;
 import io.pokerplatform.nn.TrainingModels.TrainingProgress;
 
@@ -135,7 +136,7 @@ final class TrainingProgressTracker {
                 round2(latest.bb100()), round2(best), round2(latest.winPct()),
                 round4(lastPolicyLoss), round4(lastValueLoss), round4(lastEntropy),
                 round2(latest.vpipPct()), round2(latest.pfrPct()),
-                dist, List.copyOf(checkpoints), null,
+                dist, Collections.unmodifiableList(new ArrayList<>(checkpoints)), null,
                 datasetSamplesUsed, datasetEpochsCompleted, datasetEpochsPlanned,
                 summaryNote
         );
